@@ -90,5 +90,14 @@
     "registrationRequired": "校方未提供在學證明。請在註冊系統確認並補填必要資料，完成後再重新提取。",
     "registrationSessionUnavailable": "無法安全地清除先前的註冊系統工作階段。為保護帳號資料，請關閉此頁後再試一次，或改用外部瀏覽器。",
     "registrationComplete": "完成填寫，重新提取"
-  }
+  },
+  "calendarPage": "校園行事曆",
+  "calendarSortAscending": "時間 : 由近到遠",
+  "calendarSortDescending": "時間 : 由遠到近",
+  "calendarNextPage": "下一頁",
+  "calendarPreviousPage": "上一頁",
+  "calendarEventIsEmpty": "沒有任何活動資料",
+  "calendarPageFormat": "第 ${current} / ${total} 頁",
+  "calendarEventCounts": "共 ${allEvents} 筆校園行程",
+  "calendarSearchBarHint": "搜尋活動名稱"
 }
