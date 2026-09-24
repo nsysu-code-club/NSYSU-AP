@@ -37,6 +37,7 @@ dependencies:
   package_info_plus: ^8.0.3
   path_provider: ^2.1.6
   printing: 5.15.1
+  icalendar_parser: ^2.1.0
 
 dev_dependencies:
   flutter_test:
@@ -48,6 +49,7 @@ dev_dependencies:
 dependency_overrides:
   google_sign_in: 6.2.1
   google_sign_in_ios: 5.7.6
+  dio: 5.9.1
 
 flutter:
 
