@@ -98,5 +98,13 @@
   "calendarPreviousPage": "Previous",
   "calendarEventIsEmpty": "No event data found",
   "calendarEventCounts": "Total events : ${allEvents}",
-  "calendarSearchBarHint": "Search event name"
+  "calendarSearchBarHint": "Search event name",
+  "calendarPageFormat": "Page ${current} of ${total}",
+  "calendarSelcrsPrefix": "Course Selection Schedule",
+  "calendarCourseSelectionPrefix": "[Course Selection] ",
+  "calendarCourseSelectionPeriod": "Schedule: ",
+  "calendarCourseSelectionStartSuffix": " (${time})",
+  "calendarFilterDate": "Filter date range",
+  "calendarClearDateFilter": "Clear date filter",
+  "calendarUnknownSummaryOrTime": "Unknown"
 }

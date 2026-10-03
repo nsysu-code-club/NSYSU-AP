@@ -118,6 +118,14 @@ class AppLocalizationsEn extends AppLocalizations with BaseTranslations<AppLocal
 	@override String get calendarEventIsEmpty => 'No event data found';
 	@override String calendarEventCounts({required Object allEvents}) => 'Total events : ${allEvents}';
 	@override String get calendarSearchBarHint => 'Search event name';
+	@override String calendarPageFormat({required Object current, required Object total}) => 'Page ${current} of ${total}';
+	@override String get calendarSelcrsPrefix => 'Course Selection Schedule';
+	@override String get calendarCourseSelectionPrefix => '[Course Selection] ';
+	@override String get calendarCourseSelectionPeriod => 'Schedule: ';
+	@override String calendarCourseSelectionStartSuffix({required Object time}) => ' (${time})';
+	@override String get calendarFilterDate => 'Filter date range';
+	@override String get calendarClearDateFilter => 'Clear date filter';
+	@override String get calendarUnknownSummaryOrTime => 'Unknown';
 }
 
 // Path: enrollCertificate
@@ -255,6 +263,14 @@ extension on AppLocalizationsEn {
 			'calendarEventIsEmpty' => 'No event data found',
 			'calendarEventCounts' => ({required Object allEvents}) => 'Total events : ${allEvents}',
 			'calendarSearchBarHint' => 'Search event name',
+			'calendarPageFormat' => ({required Object current, required Object total}) => 'Page ${current} of ${total}',
+			'calendarSelcrsPrefix' => 'Course Selection Schedule',
+			'calendarCourseSelectionPrefix' => '[Course Selection] ',
+			'calendarCourseSelectionPeriod' => 'Schedule: ',
+			'calendarCourseSelectionStartSuffix' => ({required Object time}) => ' (${time})',
+			'calendarFilterDate' => 'Filter date range',
+			'calendarClearDateFilter' => 'Clear date filter',
+			'calendarUnknownSummaryOrTime' => 'Unknown',
 			_ => null,
 		};
 	}
