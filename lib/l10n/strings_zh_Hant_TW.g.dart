@@ -300,6 +300,12 @@ class AppLocalizations with BaseTranslations<AppLocale, AppLocalizations> {
 
 	/// zh-Hant-TW: '未知'
 	String get calendarUnknownSummaryOrTime => '未知';
+
+	/// zh-Hant-TW: '載入行事曆失敗，請檢查網路連線'
+	String get calendarLoadFailed => '載入行事曆失敗，請檢查網路連線';
+
+	/// zh-Hant-TW: '重新載入'
+	String get calendarRetry => '重新載入';
 }
 
 // Path: enrollCertificate
@@ -485,6 +491,8 @@ extension on AppLocalizations {
 			'calendarFilterDate' => '篩選日期區間',
 			'calendarClearDateFilter' => '清除日期篩選',
 			'calendarUnknownSummaryOrTime' => '未知',
+			'calendarLoadFailed' => '載入行事曆失敗，請檢查網路連線',
+			'calendarRetry' => '重新載入',
 			_ => null,
 		};
 	}
