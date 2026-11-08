@@ -106,5 +106,7 @@
   "calendarCourseSelectionStartSuffix": " (${time})",
   "calendarFilterDate": "Filter date range",
   "calendarClearDateFilter": "Clear date filter",
-  "calendarUnknownSummaryOrTime": "Unknown"
+  "calendarUnknownSummaryOrTime": "Unknown",
+  "calendarLoadFailed": "Failed to load calendar. Please check your network connection.",
+  "calendarRetry": "Retry"
 }

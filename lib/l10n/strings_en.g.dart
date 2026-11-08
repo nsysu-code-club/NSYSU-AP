@@ -126,6 +126,8 @@ class AppLocalizationsEn extends AppLocalizations with BaseTranslations<AppLocal
 	@override String get calendarFilterDate => 'Filter date range';
 	@override String get calendarClearDateFilter => 'Clear date filter';
 	@override String get calendarUnknownSummaryOrTime => 'Unknown';
+	@override String get calendarLoadFailed => 'Failed to load calendar. Please check your network connection.';
+	@override String get calendarRetry => 'Retry';
 }
 
 // Path: enrollCertificate
@@ -271,6 +273,8 @@ extension on AppLocalizationsEn {
 			'calendarFilterDate' => 'Filter date range',
 			'calendarClearDateFilter' => 'Clear date filter',
 			'calendarUnknownSummaryOrTime' => 'Unknown',
+			'calendarLoadFailed' => 'Failed to load calendar. Please check your network connection.',
+			'calendarRetry' => 'Retry',
 			_ => null,
 		};
 	}

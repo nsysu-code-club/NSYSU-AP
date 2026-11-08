@@ -105,5 +105,7 @@
   "calendarCourseSelectionStartSuffix": " (${time}開始)",
   "calendarFilterDate": "日付範囲で絞り込む",
   "calendarClearDateFilter": "日付フィルターをクリア",
-  "calendarUnknownSummaryOrTime": "不明"
+  "calendarUnknownSummaryOrTime": "不明",
+  "calendarLoadFailed": "カレンダーの読み込みに失敗しました。ネットワーク接続を確認してください。",
+  "calendarRetry": "再試行"
 }

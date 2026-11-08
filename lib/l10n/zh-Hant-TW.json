@@ -106,5 +106,7 @@
   "calendarCourseSelectionStartSuffix": " (${time}開始)",
   "calendarFilterDate": "篩選日期區間",
   "calendarClearDateFilter": "清除日期篩選",
-  "calendarUnknownSummaryOrTime": "未知"
+  "calendarUnknownSummaryOrTime": "未知",
+  "calendarLoadFailed": "載入行事曆失敗，請檢查網路連線",
+  "calendarRetry": "重新載入"
 }

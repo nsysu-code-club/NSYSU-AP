@@ -125,6 +125,8 @@ class AppLocalizationsJa extends AppLocalizations with BaseTranslations<AppLocal
 	@override String get calendarFilterDate => '日付範囲で絞り込む';
 	@override String get calendarClearDateFilter => '日付フィルターをクリア';
 	@override String get calendarUnknownSummaryOrTime => '不明';
+	@override String get calendarLoadFailed => 'カレンダーの読み込みに失敗しました。ネットワーク接続を確認してください。';
+	@override String get calendarRetry => '再試行';
 }
 
 // Path: enrollCertificate
@@ -269,6 +271,8 @@ extension on AppLocalizationsJa {
 			'calendarFilterDate' => '日付範囲で絞り込む',
 			'calendarClearDateFilter' => '日付フィルターをクリア',
 			'calendarUnknownSummaryOrTime' => '不明',
+			'calendarLoadFailed' => 'カレンダーの読み込みに失敗しました。ネットワーク接続を確認してください。',
+			'calendarRetry' => '再試行',
 			_ => null,
 		};
 	}
