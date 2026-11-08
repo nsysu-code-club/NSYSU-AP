@@ -110,21 +110,12 @@ class AppLocalizationsEn extends AppLocalizations with BaseTranslations<AppLocal
 	@override String get openingBrowserTitle => 'Open External Website';
 	@override String get visitingUnSafeLink => 'Unsafe link. Please confirm the URL is correct.';
 	@override late final _AppLocalizationsEnrollCertificateEn enrollCertificate = _AppLocalizationsEnrollCertificateEn._(_root);
-	@override String get calendarPage => 'Schedule';
-	@override String get calendarSortAscending => 'Time : Ascending';
-	@override String get calendarSortDescending => 'Time : Descending';
-	@override String get calendarNextPage => 'Next';
-	@override String get calendarPreviousPage => 'Previous';
 	@override String get calendarEventIsEmpty => 'No event data found';
-	@override String calendarEventCounts({required Object allEvents}) => 'Total events : ${allEvents}';
 	@override String get calendarSearchBarHint => 'Search event name';
-	@override String calendarPageFormat({required Object current, required Object total}) => 'Page ${current} of ${total}';
 	@override String get calendarSelcrsPrefix => 'Course Selection Schedule';
 	@override String get calendarCourseSelectionPrefix => '[Course Selection] ';
 	@override String get calendarCourseSelectionPeriod => 'Schedule: ';
 	@override String calendarCourseSelectionStartSuffix({required Object time}) => ' (${time})';
-	@override String get calendarFilterDate => 'Filter date range';
-	@override String get calendarClearDateFilter => 'Clear date filter';
 	@override String get calendarUnknownSummaryOrTime => 'Unknown';
 	@override String get calendarLoadFailed => 'Failed to load calendar. Please check your network connection.';
 	@override String get calendarRetry => 'Retry';
@@ -257,21 +248,12 @@ extension on AppLocalizationsEn {
 			'enrollCertificate.registrationRequired' => 'The university did not issue a certificate. Check and complete any required information in the registration system, then retrieve the certificate again.',
 			'enrollCertificate.registrationSessionUnavailable' => 'The previous registration session could not be cleared safely. To protect your account, close this page and try again, or use an external browser.',
 			'enrollCertificate.registrationComplete' => 'Finished — Retrieve Again',
-			'calendarPage' => 'Schedule',
-			'calendarSortAscending' => 'Time : Ascending',
-			'calendarSortDescending' => 'Time : Descending',
-			'calendarNextPage' => 'Next',
-			'calendarPreviousPage' => 'Previous',
 			'calendarEventIsEmpty' => 'No event data found',
-			'calendarEventCounts' => ({required Object allEvents}) => 'Total events : ${allEvents}',
 			'calendarSearchBarHint' => 'Search event name',
-			'calendarPageFormat' => ({required Object current, required Object total}) => 'Page ${current} of ${total}',
 			'calendarSelcrsPrefix' => 'Course Selection Schedule',
 			'calendarCourseSelectionPrefix' => '[Course Selection] ',
 			'calendarCourseSelectionPeriod' => 'Schedule: ',
 			'calendarCourseSelectionStartSuffix' => ({required Object time}) => ' (${time})',
-			'calendarFilterDate' => 'Filter date range',
-			'calendarClearDateFilter' => 'Clear date filter',
 			'calendarUnknownSummaryOrTime' => 'Unknown',
 			'calendarLoadFailed' => 'Failed to load calendar. Please check your network connection.',
 			'calendarRetry' => 'Retry',
