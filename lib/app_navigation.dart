@@ -8,7 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:nsysu_ap/config/constants.dart';
-import 'package:nsysu_ap/pages/bus_page.dart';
+import 'package:nsysu_ap/pages/bus/bus_list_page.dart';
 import 'package:nsysu_ap/pages/campus_page.dart';
 import 'package:nsysu_ap/pages/graduation_report_page.dart';
 import 'package:nsysu_ap/pages/guide/school_map_page.dart';
@@ -168,7 +168,7 @@ class AppNavigationState extends State<AppNavigation> {
           label: ap.bus,
           icon: ApIcon.directionsBus,
           selectedIcon: ApIcon.directionsBus,
-          builder: (_) => BusPage(
+          builder: (_) => BusListPage(
             locale: currentLocale,
             isLogin: isLogin,
             userInfo: userInfo,
