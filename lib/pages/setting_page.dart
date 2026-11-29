@@ -13,8 +13,6 @@ class SettingPage extends StatefulWidget {
 }
 
 class SettingPageState extends State<SettingPage> {
-  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
-
   bool displayPicture = true;
 
   String appVersion = '1.0.0';
@@ -35,7 +33,6 @@ class SettingPageState extends State<SettingPage> {
   @override
   Widget build(BuildContext context) {
     return ApPageScaffold(
-      scaffoldKey: _scaffoldKey,
       title: Text(ap.settings),
       body: SingleChildScrollView(
         padding: ApAppShell.contentPadding(
@@ -45,15 +42,15 @@ class SettingPageState extends State<SettingPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            SettingTitle(
-              text: ap.notificationItem,
-              icon: Icons.notifications_outlined,
+            AppleGroupedSection(
+              title: ap.notificationItem,
+              children: const <Widget>[
+                CheckCourseNotifyItem(),
+                ClearAllNotifyItem(),
+              ],
             ),
-            const SettingCard(
-              children: <Widget>[CheckCourseNotifyItem(), ClearAllNotifyItem()],
-            ),
-            SettingTitle(text: ap.otherSettings, icon: Icons.tune_outlined),
-            SettingCard(
+            AppleGroupedSection(
+              title: ap.otherSettings,
               children: <Widget>[
                 SettingSwitch(
                   text: ap.headPhotoSetting,
@@ -107,8 +104,8 @@ class SettingPageState extends State<SettingPage> {
                 ),
               ],
             ),
-            SettingTitle(text: ap.otherInfo, icon: Icons.info_outline),
-            SettingCard(
+            AppleGroupedSection(
+              title: ap.otherInfo,
               children: <Widget>[
                 SettingItem(
                   text: ap.feedback,

@@ -236,6 +236,37 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Dashboard extension'), findsOneWidget);
     expect(find.byKey(ApHomeContent.loginCardKey), findsOneWidget);
+
+    final Finder message = find.descendant(
+      of: find.byType(ApHomeContent),
+      matching: find.byWidgetPredicate(
+        (Widget widget) =>
+            widget is Text &&
+            widget.style?.fontSize == 32 &&
+            widget.style?.fontWeight == FontWeight.w700,
+      ),
+    );
+    final String? initialMessage = tester.widget<Text>(message).data;
+
+    final Finder backdrop = find.byType(ApLandscapeBackground);
+    final Finder appBar = find.descendant(
+      of: find.byType(SliverAppBar),
+      matching: find.byType(AppBar),
+    );
+    final double restingTop = tester.getTopLeft(backdrop).dy;
+    final TestGesture pull = await tester.startGesture(
+      Offset(100, restingTop + 24),
+    );
+    await pull.moveBy(const Offset(0, 60));
+    await tester.pump();
+
+    final double pulledTop = tester.getTopLeft(backdrop).dy;
+    expect(pulledTop, greaterThan(restingTop));
+    expect(tester.getBottomLeft(appBar).dy, closeTo(pulledTop, 0.5));
+
+    await pull.cancel();
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(message).data, initialMessage);
   });
 
   testWidgets('Android detail pages have toolbar and system back navigation', (
@@ -309,6 +340,8 @@ void main() {
 
     // Logged out Home tab shows inline Login Prompt Card
     expect(find.byKey(ApHomeContent.loginCardKey), findsOneWidget);
+    final Finder avatar = find.byKey(ProfileAvatarButton.buttonKey);
+    final Rect homeAvatarBounds = tester.getRect(avatar);
 
     // Switch to Tab 2: 課業 (Study)
     await tester.tap(
@@ -330,6 +363,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text(app.busRoutesSection), findsOneWidget);
+    expect(tester.getRect(avatar), homeAvatarBounds);
 
     // Switch to Tab 4: 校園 (Campus)
     await tester.tap(
@@ -340,6 +374,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text(app.campusServicesSection), findsOneWidget);
+    expect(tester.getRect(avatar), homeAvatarBounds);
     expect(find.text(ap.settings), findsOneWidget);
     expect(find.text(ap.about), findsOneWidget);
   });
@@ -574,6 +609,15 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    expect(find.text('王小明'), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byType(SliverAppBar),
+        matching: find.text(app.appName),
+      ),
+      findsOneWidget,
+    );
+
     await tester.tap(find.byKey(ProfileAvatarButton.buttonKey).first);
     await tester.pumpAndSettle();
 
@@ -588,6 +632,8 @@ void main() {
     (WidgetTester tester) async {
       tester.view.physicalSize = const Size(1200, 900);
       tester.view.devicePixelRatio = 1.0;
+      tester.view.padding = const FakeViewPadding(left: 50);
+      tester.view.viewPadding = const FakeViewPadding(left: 50);
       addTearDown(tester.view.reset);
 
       await tester.pumpWidget(
@@ -601,6 +647,14 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(Drawer), findsNothing);
+      final Finder background = find.byType(ApLandscapeBackground);
+      expect(tester.getTopLeft(background).dx, 0);
+      expect(tester.getSize(background).width, 1200);
+      expect(tester.getTopLeft(find.text(app.appName)).dx, greaterThan(50));
+      expect(
+        tester.getTopLeft(find.byKey(ApHomeContent.loginCardKey)).dx,
+        greaterThan(200),
+      );
       final Size tabBarSize = tester.getSize(find.byType(LiquidGlassTabBar));
       expect(tabBarSize.width, lessThanOrEqualTo(1200));
       expect(tester.takeException(), isNull);

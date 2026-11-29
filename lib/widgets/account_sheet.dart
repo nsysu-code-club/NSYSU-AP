@@ -35,7 +35,14 @@ class AccountSheet extends StatelessWidget {
       context: context,
       useRootNavigator: true,
       isScrollControlled: true,
-      backgroundColor: Colors.transparent,
+      useSafeArea: true,
+      showDragHandle: false,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      constraints: const BoxConstraints(maxWidth: 540),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      clipBehavior: Clip.antiAlias,
       builder: (BuildContext sheetContext) {
         return AccountSheet(
           userInfo: userInfo,
@@ -63,209 +70,90 @@ class AccountSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
-    final LiquidGlassTheme glass = LiquidGlassTheme.of(context);
-    final Color onSurface = theme.colorScheme.onSurface;
-    final String? rawName = userInfo?.name;
-    final String name = (rawName != null && rawName.isNotEmpty)
-        ? rawName
-        : ap.userInfo;
-    final String id = userInfo?.id ?? '';
-    final String dept = userInfo?.department ?? '';
-    final String idAndDept = <String>[
-      if (id.isNotEmpty) id,
-      if (dept.isNotEmpty) dept,
+    final ColorScheme colors = Theme.of(context).colorScheme;
+    final String name = userInfo?.name?.trim() ?? '';
+    final String details = <String>[
+      if (userInfo?.id case final String id when id.isNotEmpty) id,
+      if (userInfo?.department case final String dept when dept.isNotEmpty)
+        dept,
     ].join(' · ');
+    final Uint8List? picture = displayPicture ? userInfo?.pictureBytes : null;
 
-    return Align(
-      alignment: Alignment.bottomCenter,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 540),
-        child: Material(
-          color: theme.scaffoldBackgroundColor,
-          clipBehavior: Clip.antiAlias,
-          shape: const RoundedRectangleBorder(
-            borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-          ),
-          child: SafeArea(
-            top: false,
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(0, 10, 0, 16),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  Container(
-                    width: 38,
-                    height: 5,
-                    decoration: BoxDecoration(
-                      color: onSurface.withValues(alpha: 0.22),
-                      borderRadius: BorderRadius.circular(3),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 14, 16, 12),
-                    child: Row(
-                      children: <Widget>[
-                        Expanded(
-                          child: Text(
-                            app.accountSheetTitle,
-                            style: TextStyle(
-                              fontSize: 20,
-                              fontWeight: FontWeight.w700,
-                              color: onSurface,
-                            ),
-                          ),
-                        ),
-                        IconButton(
-                          icon: Icon(
-                            ApIcon.cancel,
-                            color: onSurface.withValues(alpha: 0.65),
-                          ),
-                          onPressed: () => Navigator.of(context).pop(),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: glass.cardBackgroundColor,
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: glass.subtleBorderColor),
-                      ),
-                      child: Material(
-                        color: Colors.transparent,
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(20),
-                          onTap: onOpenProfile,
-                          child: Padding(
-                            padding: const EdgeInsets.all(16),
-                            child: Row(
-                              children: <Widget>[
-                                _buildProfileAvatar(theme),
-                                const SizedBox(width: 14),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: <Widget>[
-                                      Text(
-                                        name,
-                                        style: TextStyle(
-                                          fontSize: 18,
-                                          fontWeight: FontWeight.w700,
-                                          color: onSurface,
-                                        ),
-                                      ),
-                                      if (idAndDept.isNotEmpty) ...<Widget>[
-                                        const SizedBox(height: 2),
-                                        Text(
-                                          idAndDept,
-                                          style: TextStyle(
-                                            fontSize: 13,
-                                            color: onSurface.withValues(
-                                              alpha: 0.64,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                      const SizedBox(height: 4),
-                                      Text(
-                                        app.viewProfileHint,
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w500,
-                                          color: theme.colorScheme.primary,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                Icon(
-                                  ApIcon.chevronRight,
-                                  color: onSurface.withValues(alpha: 0.38),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  AppleGroupedSection(
-                    children: <Widget>[
-                      AppleGroupedTile(
-                        icon: ApIcon.settings,
-                        title: ap.settings,
-                        onTap: onOpenSettings,
-                      ),
-                      AppleGroupedTile(
-                        icon: ApIcon.face,
-                        title: ap.about,
-                        onTap: onOpenAbout,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  AppleGroupedSection(
-                    children: <Widget>[
-                      AppleGroupedTile(
-                        icon: ApIcon.powerSettingsNew,
-                        iconColor: theme.colorScheme.error,
-                        title: ap.logout,
-                        titleColor: theme.colorScheme.error,
-                        trailing: const SizedBox.shrink(),
-                        onTap: onLogout,
-                      ),
-                    ],
-                  ),
-                ],
+    return SafeArea(
+      top: false,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                margin: const EdgeInsets.only(top: 12, bottom: 4),
+                decoration: BoxDecoration(
+                  color: colors.onSurfaceVariant.withAlpha(77),
+                  borderRadius: BorderRadius.circular(2),
+                ),
               ),
             ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildProfileAvatar(ThemeData theme) {
-    final Uint8List? bytes = displayPicture ? userInfo?.pictureBytes : null;
-    final String trimmed = userInfo?.name?.trim() ?? '';
-    final String? initial = trimmed.isNotEmpty
-        ? trimmed.characters.first
-        : null;
-
-    return Container(
-      width: 56,
-      height: 56,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: <Color>[
-            theme.colorScheme.primary,
-            theme.colorScheme.primary.withValues(alpha: 0.68),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+              child: Text(
+                app.accountSheetTitle,
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                  color: colors.onSurface,
+                ),
+              ),
+            ),
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+              leading: CircleAvatar(
+                backgroundColor: colors.secondaryContainer,
+                foregroundColor: colors.onSecondaryContainer,
+                foregroundImage: picture != null && picture.isNotEmpty
+                    ? MemoryImage(picture)
+                    : null,
+                child: ExcludeSemantics(
+                  child: name.isEmpty
+                      ? Icon(ApIcon.person)
+                      : Text(name.characters.first),
+                ),
+              ),
+              title: Text(name.isEmpty ? ap.userInfo : name),
+              subtitle: details.isEmpty ? null : Text(details),
+              trailing: Icon(ApIcon.chevronRight),
+              onTap: onOpenProfile,
+            ),
+            const Divider(height: 1, indent: 20, endIndent: 20),
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+              leading: Icon(ApIcon.settings),
+              title: Text(ap.settings),
+              trailing: Icon(ApIcon.chevronRight),
+              onTap: onOpenSettings,
+            ),
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+              leading: Icon(ApIcon.face),
+              title: Text(ap.about),
+              trailing: Icon(ApIcon.chevronRight),
+              onTap: onOpenAbout,
+            ),
+            const Divider(height: 1, indent: 20, endIndent: 20),
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+              leading: Icon(ApIcon.powerSettingsNew),
+              title: Text(ap.logout),
+              iconColor: colors.error,
+              textColor: colors.error,
+              onTap: onLogout,
+            ),
           ],
         ),
-      ),
-      child: ClipOval(
-        child: (bytes != null && bytes.isNotEmpty)
-            ? Image.memory(bytes, fit: BoxFit.cover)
-            : Center(
-                child: initial != null
-                    ? Text(
-                        initial,
-                        style: const TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.w700,
-                          color: Colors.white,
-                        ),
-                      )
-                    : Icon(ApIcon.person, size: 28, color: Colors.white),
-              ),
       ),
     );
   }

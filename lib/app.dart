@@ -12,10 +12,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:nsysu_ap/app_navigation.dart';
 import 'package:nsysu_ap/config/constants.dart';
-import 'package:nsysu_ap/pages/graduation_report_page.dart';
-import 'package:nsysu_ap/pages/setting_page.dart';
-import 'package:nsysu_ap/pages/study/course_page.dart';
-import 'package:nsysu_ap/pages/study/score_page.dart';
 import 'package:nsysu_ap/utils/app_locale_controller.dart';
 import 'package:nsysu_ap/utils/app_localizations.dart';
 import 'package:nsysu_ap/widgets/locale_initialization_gate.dart';
@@ -191,17 +187,7 @@ class MyAppState extends State<MyApp> with WidgetsBindingObserver {
             return MaterialApp(
               onGenerateTitle: (BuildContext context) => context.app.appName,
               debugShowCheckedModeBanner: false,
-              routes: <String, WidgetBuilder>{
-                Navigator.defaultRouteName: (BuildContext context) =>
-                    const AppNavigation(),
-                AppNavigation.routerName: (BuildContext context) =>
-                    const AppNavigation(),
-                CoursePage.routerName: (BuildContext context) => CoursePage(),
-                ScorePage.routerName: (BuildContext context) => ScorePage(),
-                GraduationReportPage.routerName: (BuildContext context) =>
-                    const GraduationReportPage(),
-                SettingPage.routerName: (BuildContext context) => SettingPage(),
-              },
+              home: const AppNavigation(),
               theme: lightTheme,
               darkTheme: darkTheme,
               themeMode: themeMode,
