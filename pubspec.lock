@@ -68,9 +68,11 @@ packages:
   ap_common_flutter_core:
     dependency: "direct main"
     description:
-      path: "../ap_common/packages/ap_common_flutter_core"
-      relative: true
-    source: path
+      path: "packages/ap_common_flutter_core"
+      ref: "02cfe0159fdeaf541341cd60468920313bb89484"
+      resolved-ref: "02cfe0159fdeaf541341cd60468920313bb89484"
+      url: "https://github.com/abc873693/ap_common.git"
+    source: git
     version: "1.1.0-dev.15"
   ap_common_flutter_platform:
     dependency: transitive
