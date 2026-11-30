@@ -251,21 +251,36 @@ class SelcrsHelper {
   * 400: 帳號密碼錯誤
   * */
   Future<ApiResult<UserInfo>> getUserInfo() async {
+    const int maxReLogins = 5;
     try {
-      final Response<Uint8List> response = await dio.get<Uint8List>(
-        '$selcrsUrl/menu4/tools/changedat.asp',
-      );
-      final String text = const Utf8Decoder().convert(response.data!);
-      if (text.contains(courseTimeoutText) && canReLogin) {
-        await reLogin();
-        return await getUserInfo();
+      for (int reLogins = 0; ; reLogins++) {
+        final Response<Uint8List> response = await dio.get<Uint8List>(
+          '$selcrsUrl/menu4/tools/changedat.asp',
+        );
+        final String text = const Utf8Decoder().convert(response.data!);
+        if (!text.contains(courseTimeoutText)) {
+          return ApiSuccess<UserInfo>(parseUserInfo(text));
+        }
+        if (reLogins == maxReLogins) {
+          crashReporter.setCustomKey(
+            'crawler_error_getUserInfo',
+            'reauthentication limit reached',
+          );
+          return ApiError<UserInfo>(GeneralResponse.unknownError());
+        }
+        final ApiResult<GeneralResponse> authentication = await login(
+          username: username,
+          password: password,
+        );
+        switch (authentication) {
+          case ApiSuccess<GeneralResponse>():
+            continue;
+          case ApiError<GeneralResponse>(:final GeneralResponse response):
+            return ApiError<UserInfo>(response);
+          case ApiFailure<GeneralResponse>(:final DioException exception):
+            return ApiFailure<UserInfo>(exception);
+        }
       }
-      if (!canReLogin) {
-        _dumpError('getUserInfo', text);
-        return ApiError<UserInfo>(GeneralResponse.unknownError());
-      }
-      reLoginCount = 0;
-      return ApiSuccess<UserInfo>(parseUserInfo(text));
     } on DioException catch (e) {
       return ApiFailure<UserInfo>(e);
     } on Exception {
