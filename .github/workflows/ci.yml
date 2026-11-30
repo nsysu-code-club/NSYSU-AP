@@ -24,6 +24,7 @@ on:
       - 'macos/**'
       - 'linux/**'
       - 'windows/**'
+      - 'web/**'
       - 'assets/**'
       - '.fvmrc'
       - '.github/workflows/ci.yml'
@@ -44,6 +45,7 @@ on:
       - 'macos/**'
       - 'linux/**'
       - 'windows/**'
+      - 'web/**'
       - 'assets/**'
       - '.fvmrc'
       - '.github/workflows/ci.yml'
@@ -53,6 +55,7 @@ env:
   flutter_version_file: '.fvmrc'
   java_version: '21'
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  BUNDLE_FROZEN: 'true'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.head_ref || github.ref }}
@@ -76,6 +79,9 @@ jobs:
         run: flutter analyze --no-fatal-infos
       - name: Test
         run: flutter test
+      - name: Build Web
+        if: github.event_name != 'schedule'
+        run: flutter build web --release --no-pub
 
   fastlane_android:
     name: Check Android Fastlane
@@ -84,7 +90,6 @@ jobs:
       run:
         working-directory: android
     env:
-      BUNDLE_FROZEN: 'true'
       BUNDLE_PATH: vendor/bundle
       FASTLANE_SKIP_UPDATE_CHECK: '1'
     steps:
@@ -106,7 +111,6 @@ jobs:
       run:
         working-directory: ios
     env:
-      BUNDLE_FROZEN: 'true'
       BUNDLE_PATH: vendor/bundle
       FASTLANE_SKIP_UPDATE_CHECK: '1'
     steps:

@@ -8,11 +8,33 @@ import 'package:nsysu_ap/main.dart' as app;
 void main() {
   const MethodChannel channel = MethodChannel('webview_message/client_channel');
 
-  testWidgets(
-    'WebView engine starts its title bar without app initialization',
-    (WidgetTester tester) async {
+  testWidgets('malformed title-bar arguments do not start an engine', (
+    WidgetTester tester,
+  ) async {
+    for (final List<String> args in <List<String>>[
+      <String>['web_view_title_bar'],
+      <String>['web_view_title_bar', 'invalid'],
+      <String>['web_view_title_bar', '-1'],
+      <String>['web_view_title_bar', '42', '-1'],
+    ]) {
+      await app.main(args);
+      await tester.pump();
+      expect(find.byType(TitleBarWebViewState), findsNothing);
+      expect(find.byType(MyApp), findsNothing);
+      expect(tester.takeException(), isNull);
+    }
+  });
+
+  for (final List<String> args in <List<String>>[
+    <String>['web_view_title_bar', '42'],
+    <String>['web_view_title_bar', '42', '24'],
+    <String>['web_view_title_bar', '42', 'invalid'],
+  ]) {
+    testWidgets('WebView engine starts its title bar for ${args.join(' ')}', (
+      WidgetTester tester,
+    ) async {
       // No preferences, Firebase, or other application plugins are registered.
-      await app.main(<String>['web_view_title_bar', '42', '24']);
+      await app.main(args);
       await tester.pumpAndSettle();
 
       expect(find.byType(TitleBarWebViewState), findsOneWidget);
@@ -40,6 +62,6 @@ void main() {
       expect(calls, hasLength(1));
       expect(calls.single.method, 'onRefreshPressed');
       expect(calls.single.arguments, <String, int>{'webViewId': 42});
-    },
-  );
+    });
+  }
 }

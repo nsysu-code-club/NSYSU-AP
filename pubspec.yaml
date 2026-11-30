@@ -46,7 +46,6 @@ dev_dependencies:
   git_hooks: ^1.0.2
 
 dependency_overrides:
-  web: 0.5.1
   google_sign_in: 6.2.1
   google_sign_in_ios: 5.7.6
   # Temporary Dio 5.11.1 compatibility fix.
@@ -67,4 +66,3 @@ flutter:
     - assets/images/
     - changelog.json
     - assets/car_park_area.json
-    - assets/ca/

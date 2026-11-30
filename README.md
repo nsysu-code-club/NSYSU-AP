@@ -49,7 +49,7 @@ fvm dart run tool/install_git_hooks.dart
 ## 功能列表
 
 - 首頁最新消息
-    - 前端 [ap_common](https://github.com/abc873693/ap_common)
+    - 前端 [ap_common](https://github.com/nsysu-code-club/ap_common)
     - 後端 [announcements_service](https://github.com/takidog/announcements_service)
 - 課程學習
     - [x] 學期成績查詢(選課系統)

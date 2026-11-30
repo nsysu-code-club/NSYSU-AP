@@ -7,7 +7,6 @@ import 'package:ap_common_plugin/ap_common_plugin.dart';
 import 'package:desktop_webview_window/desktop_webview_window.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:google_sign_in_dartio/google_sign_in_dartio.dart';
 import 'package:nsysu_ap/app.dart';
 import 'package:nsysu_ap/config/constants.dart';
@@ -25,14 +24,14 @@ Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
 
   // WebView title bars run in a separate engine without the app's plugins.
-  if (runWebViewTitleBarWidget(args)) return;
-
-  final ByteData data = await PlatformAssetBundle().load(
-    'assets/ca/twca_nsysu.cer',
-  );
-  SecurityContext.defaultContext.setTrustedCertificatesBytes(
-    data.buffer.asUint8List(),
-  );
+  if (args.isNotEmpty && args.first == 'web_view_title_bar') {
+    final int? id = args.length > 1 ? int.tryParse(args[1]) : null;
+    final int padding = args.length > 2 ? int.tryParse(args[2]) ?? 0 : 0;
+    if (id != null && id >= 0 && padding >= 0) {
+      runWebViewTitleBarWidget(args);
+    }
+    return;
+  }
 
   /// Register all ap_common injection util
   registerOneForAll();
@@ -49,10 +48,6 @@ Future<void> main(List<String> args) async {
 
   await ApCommonPlugin.configure(appGroupId: 'group.com.nsysu.ap');
 
-  if (!kIsWeb && Platform.isAndroid) {
-    //TODO: 改使用原生方式限制特定網域
-    HttpOverrides.global = MyHttpOverrides();
-  }
   final PackageInfo packageInfo = await PackageInfo.fromPlatform();
   final int? currentBuild = int.tryParse(packageInfo.buildNumber);
   if (currentBuild == null) {
@@ -92,13 +87,4 @@ Future<void> main(List<String> args) async {
   bootstrapCrawler();
 
   runApp(const MyApp());
-}
-
-class MyHttpOverrides extends HttpOverrides {
-  @override
-  HttpClient createHttpClient(SecurityContext? context) {
-    return super.createHttpClient(context)
-      ..badCertificateCallback =
-          (X509Certificate cert, String host, int port) => true;
-  }
 }
