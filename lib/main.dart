@@ -16,7 +16,6 @@ import 'package:nsysu_ap/firebase_options.dart';
 import 'package:nsysu_ap/utils/crawler_bootstrap.dart';
 import 'package:nsysu_ap/utils/preference_migrations.dart';
 import 'package:package_info_plus/package_info_plus.dart';
-import 'package:timeago/timeago.dart' as timeago;
 
 Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
@@ -50,8 +49,6 @@ Future<void> main(List<String> args) async {
 
   await ApCommonPlugin.configure(appGroupId: 'group.com.nsysu.ap');
 
-  timeago.setLocaleMessages('zh-TW', timeago.ZhMessages());
-  timeago.setLocaleMessages('en-US', timeago.EnMessages());
   if (!kIsWeb && Platform.isAndroid) {
     //TODO: 改使用原生方式限制特定網域
     HttpOverrides.global = MyHttpOverrides();

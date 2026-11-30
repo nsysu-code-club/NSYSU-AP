@@ -24,8 +24,6 @@ dependencies:
     path: packages/nsysu_crawler
 
   #official plugin
-  http: ^1.2.2
-  html: ^0.15.0
   url_launcher: ^6.1.5
 
   #third party plugin
@@ -33,13 +31,9 @@ dependencies:
   sprintf: ^7.0.0
   crypto: ^3.0.1
   dio: ^5.11.1
-  dio_cookie_manager: ^3.0.0
-  cookie_jar: ^4.0.3
   flutter_inappwebview: ^6.1.5
   desktop_webview_window: ^0.3.0
-  timeago: ^3.0.2
   google_sign_in_dartio: ^0.3.0
-  json_annotation: ^4.12.0
   package_info_plus: ^8.0.3
   path_provider: ^2.1.5
   printing: 5.15.1
@@ -49,9 +43,6 @@ dev_dependencies:
     sdk: flutter
 
   lint: ^2.1.2
-  build_runner: ^2.1.5
-  json_serializable: ^6.0.1
-  slang_build_runner: ^4.5.0
   git_hooks: ^1.0.2
 
 dependency_overrides:
@@ -62,7 +53,7 @@ dependency_overrides:
   # Remove after upgrading to a released package containing the fix.
   ap_common_flutter_core:
     git:
-      url: https://github.com/abc873693/ap_common.git
+      url: https://github.com/nsysu-code-club/ap_common.git
       ref: 02cfe0159fdeaf541341cd60468920313bb89484
       path: packages/ap_common_flutter_core
 
