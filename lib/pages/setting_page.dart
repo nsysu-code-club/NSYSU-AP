@@ -1,6 +1,8 @@
 import 'package:ap_common/ap_common.dart';
 import 'package:flutter/material.dart';
 import 'package:nsysu_ap/config/constants.dart';
+import 'package:nsysu_ap/utils/account_course_cache.dart';
+import 'package:nsysu_ap/utils/school_login_session.dart';
 import 'package:nsysu_ap/widgets/app_language_setting_item.dart';
 import 'package:nsysu_ap/widgets/share_data_widget.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -34,6 +36,15 @@ class SettingPageState extends State<SettingPage> {
 
   @override
   Widget build(BuildContext context) {
+    final SchoolLoginSession session = ShareDataWidget.of(
+      context,
+    )!.data.loginSession;
+    final String notifyTag = session.isAuthenticated
+        ? AccountCourseCache.tag(
+            session.account,
+            AccountCourseCache.currentSemester,
+          )
+        : 'signed-out';
     return Scaffold(
       key: _scaffoldKey,
       appBar: AppBar(title: Text(ap.settings)),
@@ -45,8 +56,11 @@ class SettingPageState extends State<SettingPage> {
               text: ap.notificationItem,
               icon: Icons.notifications_outlined,
             ),
-            const SettingCard(
-              children: <Widget>[CheckCourseNotifyItem(), ClearAllNotifyItem()],
+            SettingCard(
+              children: <Widget>[
+                CheckCourseNotifyItem(tag: notifyTag),
+                ClearAllNotifyItem(tag: notifyTag),
+              ],
             ),
             SettingTitle(text: ap.otherSettings, icon: Icons.tune_outlined),
             SettingCard(

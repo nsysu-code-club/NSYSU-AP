@@ -18,9 +18,10 @@ import 'package:nsysu_ap/pages/study/course_page.dart';
 import 'package:nsysu_ap/pages/study/score_page.dart';
 import 'package:nsysu_ap/utils/app_locale_controller.dart';
 import 'package:nsysu_ap/utils/app_localizations.dart';
+import 'package:nsysu_ap/utils/school_login_session.dart';
 import 'package:nsysu_ap/widgets/locale_initialization_gate.dart';
+import 'package:nsysu_ap/widgets/school_login_progress_banner.dart';
 import 'package:nsysu_ap/widgets/share_data_widget.dart';
-import 'package:nsysu_crawler/nsysu_crawler.dart';
 
 class MyApp extends StatefulWidget {
   const MyApp({super.key});
@@ -42,20 +43,16 @@ class MyAppState extends State<MyApp> with WidgetsBindingObserver {
 
   Locale? locale;
 
-  bool isLogin = false;
+  late final SchoolLoginSession loginSession;
 
-  UserInfo? userInfo;
-
-  void logout() {
-    setState(() {
-      isLogin = false;
-      userInfo = null;
-    });
-  }
+  bool get isLogin => loginSession.isAuthenticated;
+  UserInfo? get userInfo => loginSession.profile;
 
   @override
   void initState() {
     super.initState();
+    loginSession = SchoolLoginSession(PreferenceUtil.instance)
+      ..addListener(update);
     _analytics = FirebaseUtils.init();
     _localeController = AppLocaleController();
     themeMode =
@@ -136,6 +133,7 @@ class MyAppState extends State<MyApp> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    loginSession.dispose();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -180,6 +178,11 @@ class MyAppState extends State<MyApp> with WidgetsBindingObserver {
           builder: (BuildContext context) {
             return MaterialApp(
               onGenerateTitle: (BuildContext context) => context.app.appName,
+              builder: (BuildContext context, Widget? navigator) =>
+                  SchoolLoginProgressBanner(
+                    progress: loginSession.progress,
+                    child: navigator!,
+                  ),
               debugShowCheckedModeBanner: false,
               routes: <String, WidgetBuilder>{
                 Navigator.defaultRouteName: (BuildContext context) =>
@@ -235,23 +238,19 @@ class MyAppState extends State<MyApp> with WidgetsBindingObserver {
   }
 
   Future<void> getUserInfo() async {
-    final ApiResult<UserInfo> result = await SelcrsHelper.instance
-        .getUserInfo();
+    final ApiResult<UserInfo>? result = await loginSession.refreshProfile();
     if (!mounted) return;
     switch (result) {
       case ApiSuccess<UserInfo>(:final UserInfo data):
-        setState(() {
-          userInfo = data;
-        });
-        if (userInfo != null) {
-          AnalyticsUtil.instance.logUserInfo(userInfo!);
-        }
+        AnalyticsUtil.instance.logUserInfo(data);
       case ApiFailure<UserInfo>(:final DioException exception):
         if (exception.i18nMessage != null) {
           UiUtil.instance.showToast(context, exception.i18nMessage!);
         }
       case ApiError<UserInfo>():
         UiUtil.instance.showToast(context, ap.somethingError);
+      case null:
+        break;
     }
   }
 }

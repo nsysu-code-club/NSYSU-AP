@@ -1,111 +1,109 @@
 import 'package:ap_common/ap_common.dart';
 import 'package:flutter/material.dart';
-import 'package:nsysu_crawler/nsysu_crawler.dart';
+import 'package:nsysu_ap/app.dart';
+import 'package:nsysu_ap/utils/school_login_session.dart';
+import 'package:nsysu_ap/widgets/share_data_widget.dart';
 
 class UserInfoPage extends StatefulWidget {
-  final UserInfo userInfo;
+  const UserInfoPage({super.key, required this.account});
 
-  const UserInfoPage({
-    super.key,
-    required this.userInfo,
-  });
+  final String account;
 
   @override
-  _UserInfoPageState createState() => _UserInfoPageState();
+  State<UserInfoPage> createState() => _UserInfoPageState();
 }
 
 class _UserInfoPageState extends State<UserInfoPage> {
-  late UserInfo userInfo;
-
-  late TextEditingController newEmail;
-
   @override
   void initState() {
-    AnalyticsUtil.instance
-        .setCurrentScreen('UserInfoPage', 'user_info_page.dart');
-    userInfo = widget.userInfo;
     super.initState();
+    AnalyticsUtil.instance.setCurrentScreen(
+      'UserInfoPage',
+      'user_info_page.dart',
+    );
   }
 
   @override
   Widget build(BuildContext context) {
+    final MyAppState appState = ShareDataWidget.of(context)!.data;
+    final SchoolLoginSession session = appState.loginSession;
+    final UserInfo? profile = session.profile;
+    if (profile == null || profile.id != widget.account) {
+      return Scaffold(
+        appBar: AppBar(),
+        body: Center(child: Text(ap.notLogin)),
+      );
+    }
     return UserInfoScaffold(
-      userInfo: userInfo,
-      onRefresh: () async {
-        final ApiResult<UserInfo> result =
-            await SelcrsHelper.instance.getUserInfo();
-        if (result case ApiSuccess<UserInfo>(:final UserInfo data)) {
-          setState(() {
-            userInfo = data;
-          });
-          AnalyticsUtil.instance.logUserInfo(userInfo);
-          return data;
-        }
-        return userInfo;
-      },
+      userInfo: profile,
+      onRefresh: session.isAuthenticated
+          ? () async {
+              await appState.getUserInfo();
+              return session.profile;
+            }
+          : null,
       actions: <Widget>[
-        IconButton(
-          onPressed: () {
-            newEmail = TextEditingController(text: userInfo.email);
-            showDialog(
-              context: context,
-              builder: (_) {
-                return AlertDialog(
-                  title: Text(ap.changeEmail),
-                  content: TextField(
-                    controller: newEmail,
-                  ),
-                  actions: <Widget>[
-                    InkWell(
-                      onTap: () async {
-                        Navigator.pop(context);
-                        showDialog(
-                          context: context,
-                          builder: (BuildContext context) => PopScope(
-                            canPop: false,
-                            child: ProgressDialog(
-                              ap.loading,
-                            ),
-                          ),
-                          barrierDismissible: false,
-                        );
-                        final ApiResult<UserInfo> result =
-                            await SelcrsHelper.instance.changeMail(
-                          mail: newEmail.text,
-                        );
-                        if (!context.mounted) return;
-                        Navigator.pop(context);
-                        switch (result) {
-                          case ApiSuccess<UserInfo>(:final UserInfo data):
-                            UiUtil.instance.showToast(
-                              context,
-                              ap.updateSuccess,
-                            );
-                            setState(() {
-                              userInfo = data;
-                            });
-                          case ApiFailure<UserInfo>(
-                              :final DioException exception):
-                            if (exception.i18nMessage != null) {
-                              UiUtil.instance.showToast(
-                                  context, exception.i18nMessage!);
-                            }
-                          case ApiError<UserInfo>(
-                              :final GeneralResponse response):
-                            UiUtil.instance.showToast(
-                                context, response.message);
-                        }
-                      },
-                      child: Text(ap.confirm),
-                    ),
-                  ],
-                );
-              },
-            );
-          },
-          icon: const Icon(Icons.edit),
-        ),
+        if (session.isAuthenticated)
+          IconButton(
+            icon: const Icon(Icons.edit),
+            tooltip: ap.changeEmail,
+            onPressed: () => _editEmail(session, profile),
+          )
+        else if (session.progress == SchoolLoginProgress.idle)
+          Center(child: Text(ap.offlineMode)),
       ],
     );
+  }
+
+  Future<void> _editEmail(SchoolLoginSession session, UserInfo profile) async {
+    String email = profile.email ?? '';
+    final String? newEmail = await showDialog<String>(
+      context: context,
+      builder: (BuildContext dialogContext) => AlertDialog(
+        title: Text(ap.changeEmail),
+        content: TextFormField(
+          initialValue: email,
+          onChanged: (String value) => email = value,
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, email),
+            child: Text(ap.confirm),
+          ),
+        ],
+      ),
+    );
+    if (!mounted ||
+        newEmail == null ||
+        !session.isAuthenticated ||
+        session.profile?.id != widget.account) {
+      return;
+    }
+    showDialog<void>(
+      context: context,
+      builder: (_) =>
+          PopScope(canPop: false, child: ProgressDialog(ap.loading)),
+      barrierDismissible: false,
+    );
+    final ApiResult<UserInfo>? result;
+    try {
+      result = await session.refreshProfile(newEmail: newEmail);
+    } finally {
+      if (mounted) Navigator.pop(context);
+    }
+    if (!mounted) return;
+    switch (result) {
+      case ApiSuccess<UserInfo>():
+        UiUtil.instance.showToast(context, ap.updateSuccess);
+      case ApiFailure<UserInfo>(:final DioException exception):
+        UiUtil.instance.showToast(
+          context,
+          exception.i18nMessage ?? ap.unknownError,
+        );
+      case ApiError<UserInfo>(:final GeneralResponse response):
+        UiUtil.instance.showToast(context, response.message);
+      case null:
+        break;
+    }
   }
 }
