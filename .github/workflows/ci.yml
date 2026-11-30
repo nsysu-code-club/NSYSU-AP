@@ -8,6 +8,7 @@ on:
     branches:
       - master
       - develop
+      - '**devops**'
     tags-ignore:
       - v*
     paths:
@@ -75,6 +76,48 @@ jobs:
         run: flutter analyze --no-fatal-infos
       - name: Test
         run: flutter test
+
+  fastlane_android:
+    name: Check Android Fastlane
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    env:
+      BUNDLE_FROZEN: 'true'
+      BUNDLE_PATH: vendor/bundle
+      FASTLANE_SKIP_UPDATE_CHECK: '1'
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      - name: Setup Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+      - name: Install Ruby dependencies
+        run: bundle install
+      - name: Load Fastlane lanes
+        run: bundle exec fastlane lanes
+
+  fastlane_ios:
+    name: Check iOS Fastlane
+    runs-on: [self-hosted, macOS]
+    defaults:
+      run:
+        working-directory: ios
+    env:
+      BUNDLE_FROZEN: 'true'
+      BUNDLE_PATH: vendor/bundle
+      FASTLANE_SKIP_UPDATE_CHECK: '1'
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      - name: Setup Ruby
+        run: echo "/opt/homebrew/opt/ruby/bin" >> "$GITHUB_PATH"
+      - name: Install Ruby dependencies
+        run: bundle install
+      - name: Load Fastlane lanes
+        run: bundle exec fastlane lanes
 
   build_android:
     if: github.event_name != 'schedule'
