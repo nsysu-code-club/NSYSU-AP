@@ -5,6 +5,7 @@ import 'package:ap_common/ap_common.dart'
 import 'package:ap_common_flutter_core/ap_common_flutter_core.dart'
     as ap_l10n
     show AppLocale, TranslationProvider, registerApCommonFlutter, setApLocale;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
@@ -18,7 +19,6 @@ import 'package:nsysu_ap/pages/login/login_page.dart';
 import 'package:nsysu_ap/pages/tuition_and_fees_page.dart';
 import 'package:nsysu_ap/utils/app_localizations.dart';
 import 'package:nsysu_ap/utils/new_feature_discovery.dart';
-import 'package:nsysu_ap/widgets/account_sheet.dart';
 import 'package:nsysu_ap/widgets/share_data_widget.dart';
 import 'package:nsysu_crawler/nsysu_crawler.dart';
 
@@ -358,7 +358,7 @@ void main() {
     await tester.tap(
       find.descendant(
         of: find.byType(LiquidGlassTabBar),
-        matching: find.text(ap.bus),
+        matching: find.text(app.tabBus),
       ),
     );
     await tester.pumpAndSettle();
@@ -587,45 +587,60 @@ void main() {
     },
   );
 
-  testWidgets('tapping top-right avatar opens AccountSheet when logged in', (
-    WidgetTester tester,
-  ) async {
-    const UserInfo sampleUser = UserInfo(
-      id: 'B123040001',
-      name: '王小明',
-      className: '資工三',
-      department: '資訊工程學系',
-    );
+  testWidgets(
+    'tapping top-right avatar opens AccountSheet when logged in',
+    (WidgetTester tester) async {
+      const UserInfo sampleUser = UserInfo(
+        id: 'B123040001',
+        name: '王小明',
+        className: '資工三',
+        department: '資訊工程學系',
+      );
 
-    await tester.pumpWidget(
-      const _TestAppHost(
-        isLogin: true,
-        userInfo: sampleUser,
-        child: AppNavigation(
-          enableStartupSideEffects: false,
-          initialBusState: DataEmpty<List<BusInfo>>(),
+      await tester.pumpWidget(
+        _TestAppHost(
+          platform: defaultTargetPlatform,
+          isLogin: true,
+          userInfo: sampleUser,
+          child: const AppNavigation(
+            enableStartupSideEffects: false,
+            initialBusState: DataEmpty<List<BusInfo>>(),
+          ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
 
-    expect(find.text('王小明'), findsNothing);
-    expect(
-      find.descendant(
-        of: find.byType(SliverAppBar),
-        matching: find.text(app.appName),
-      ),
-      findsOneWidget,
-    );
+      expect(find.text('王小明'), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byType(SliverAppBar),
+          matching: find.text(app.appName),
+        ),
+        findsOneWidget,
+      );
 
-    await tester.tap(find.byKey(ProfileAvatarButton.buttonKey).first);
-    await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ProfileAvatarButton.buttonKey).first);
+      await tester.pumpAndSettle();
 
-    expect(find.byType(AccountSheet), findsOneWidget);
-    expect(find.text('王小明'), findsWidgets);
-    expect(find.textContaining('B123040001'), findsOneWidget);
-    expect(find.text(ap.logout), findsOneWidget);
-  });
+      expect(find.byType(AccountSheet), findsOneWidget);
+      expect(find.text('王小明'), findsWidgets);
+      expect(find.textContaining('B123040001'), findsOneWidget);
+      expect(find.text(ap.logout), findsOneWidget);
+      expect(
+        find.ancestor(
+          of: find.byType(AccountSheet),
+          matching: find.byType(LiquidGlassSurface),
+        ),
+        defaultTargetPlatform == TargetPlatform.iOS
+            ? findsOneWidget
+            : findsNothing,
+      );
+    },
+    variant: const TargetPlatformVariant(<TargetPlatform>{
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
+  );
 
   testWidgets(
     'wide-screen tablet layout centers content and tab bar without left drawer',

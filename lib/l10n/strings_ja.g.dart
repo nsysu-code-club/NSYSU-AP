@@ -111,6 +111,7 @@ class AppLocalizationsJa extends AppLocalizations with BaseTranslations<AppLocal
 	@override String get visitingUnSafeLink => '安全でないリンクです。URLが正しいか確認してください';
 	@override late final _AppLocalizationsEnrollCertificateJa enrollCertificate = _AppLocalizationsEnrollCertificateJa._(_root);
 	@override String get tabStudy => '学業';
+	@override String get tabBus => 'スクールバスシステム';
 	@override String get tabCampus => 'キャンパス';
 	@override String get newFeature => '新機能';
 	@override String get latestAnnouncements => '最新のお知らせ';
@@ -268,6 +269,7 @@ extension on AppLocalizationsJa {
 			'enrollCertificate.registrationSessionUnavailable' => '以前の学籍登録セッションを安全に削除できませんでした。アカウントを保護するため、このページを閉じて再試行するか、外部ブラウザーを使用してください。',
 			'enrollCertificate.registrationComplete' => '入力を完了して再取得',
 			'tabStudy' => '学業',
+			'tabBus' => 'スクールバスシステム',
 			'tabCampus' => 'キャンパス',
 			'newFeature' => '新機能',
 			'latestAnnouncements' => '最新のお知らせ',

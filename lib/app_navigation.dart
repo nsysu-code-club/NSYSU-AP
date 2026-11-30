@@ -28,7 +28,6 @@ import 'package:nsysu_ap/utils/enroll_certificate/enrollment_certificate_session
 import 'package:nsysu_ap/utils/enroll_certificate/registration_cookie_store.dart';
 import 'package:nsysu_ap/utils/new_feature_discovery.dart';
 import 'package:nsysu_ap/utils/utils.dart';
-import 'package:nsysu_ap/widgets/account_sheet.dart';
 import 'package:nsysu_ap/widgets/share_data_widget.dart';
 import 'package:nsysu_crawler/nsysu_crawler.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -165,7 +164,7 @@ class AppNavigationState extends State<AppNavigation> {
         ),
         ApDestination(
           id: 'bus',
-          label: ap.bus,
+          label: app.tabBus,
           icon: ApIcon.directionsBus,
           selectedIcon: ApIcon.directionsBus,
           builder: (_) => BusListPage(
@@ -249,6 +248,8 @@ class AppNavigationState extends State<AppNavigation> {
     }
     AccountSheet.show(
       context: context,
+      title: context.app.accountSheetTitle,
+      viewProfileHint: context.app.viewProfileHint,
       userInfo: userInfo,
       displayPicture: displayPicture,
       onOpenProfile: () {

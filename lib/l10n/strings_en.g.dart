@@ -111,6 +111,7 @@ class AppLocalizationsEn extends AppLocalizations with BaseTranslations<AppLocal
 	@override String get visitingUnSafeLink => 'Unsafe link. Please confirm the URL is correct.';
 	@override late final _AppLocalizationsEnrollCertificateEn enrollCertificate = _AppLocalizationsEnrollCertificateEn._(_root);
 	@override String get tabStudy => 'Academics';
+	@override String get tabBus => 'Bus';
 	@override String get tabCampus => 'Campus';
 	@override String get newFeature => 'New';
 	@override String get latestAnnouncements => 'Latest Announcements';
@@ -268,6 +269,7 @@ extension on AppLocalizationsEn {
 			'enrollCertificate.registrationSessionUnavailable' => 'The previous registration session could not be cleared safely. To protect your account, close this page and try again, or use an external browser.',
 			'enrollCertificate.registrationComplete' => 'Finished — Retrieve Again',
 			'tabStudy' => 'Academics',
+			'tabBus' => 'Bus',
 			'tabCampus' => 'Campus',
 			'newFeature' => 'New',
 			'latestAnnouncements' => 'Latest Announcements',

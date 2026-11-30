@@ -256,6 +256,9 @@ class AppLocalizations with BaseTranslations<AppLocale, AppLocalizations> {
 	/// zh-Hant-TW: '課業'
 	String get tabStudy => '課業';
 
+	/// zh-Hant-TW: '校車系統'
+	String get tabBus => '校車系統';
+
 	/// zh-Hant-TW: '校園'
 	String get tabCampus => '校園';
 
@@ -504,6 +507,7 @@ extension on AppLocalizations {
 			'enrollCertificate.registrationSessionUnavailable' => '無法安全地清除先前的註冊系統工作階段。為保護帳號資料，請關閉此頁後再試一次，或改用外部瀏覽器。',
 			'enrollCertificate.registrationComplete' => '完成填寫，重新提取',
 			'tabStudy' => '課業',
+			'tabBus' => '校車系統',
 			'tabCampus' => '校園',
 			'newFeature' => '新功能',
 			'latestAnnouncements' => '最新公告',
