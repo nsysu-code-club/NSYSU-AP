@@ -24,6 +24,8 @@ BusInfo _routeInfo(int routeId, List<_Stop> stops, bool english) {
   String? name;
   String? departure;
   String? destination;
+  String? returnDeparture;
+  String? returnDestination;
   for (final _Stop stop in stops) {
     final Map<String, dynamic> data = stop.data;
     name ??= _localizedName(data, 'routename', english);
@@ -31,15 +33,22 @@ BusInfo _routeInfo(int routeId, List<_Stop> stops, bool english) {
     final String? enName = _text(data['stopname_En']);
     if (zhName != null && enName != null) englishNames[zhName] = enName;
     final dynamic endpoints = data['routeStop'];
-    if (stop.direction == BusDirection.go && endpoints is Map) {
-      departure ??= _text(endpoints['departureStopName']);
-      destination ??= _text(endpoints['destinationStopName']);
+    if (endpoints is Map) {
+      if (stop.direction == BusDirection.go) {
+        departure ??= _text(endpoints['departureStopName']);
+        destination ??= _text(endpoints['destinationStopName']);
+      } else {
+        returnDeparture ??= _text(endpoints['departureStopName']);
+        returnDestination ??= _text(endpoints['destinationStopName']);
+      }
     }
     _addVehicleIds(ids, data['carId']);
     for (final Map<String, dynamic> eta in _etas(data)) {
       _addVehicleIds(ids, eta['busId']);
     }
   }
+  departure ??= returnDestination;
+  destination ??= returnDeparture;
   if (name == null || departure == null || destination == null) {
     throw FormatException('iBus+ route $routeId has incomplete metadata');
   }
