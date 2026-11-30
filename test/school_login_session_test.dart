@@ -277,6 +277,72 @@ void main() {
   );
 
   test(
+    'a transient manual retry preserves an existing same-account opt-in',
+    () async {
+      seed();
+      final Future<ApiResult<GeneralResponse>?> automatic = session.restore();
+      clients.single.loginResult.complete(
+        ApiFailure<GeneralResponse>(
+          DioException(
+            requestOptions: RequestOptions(path: '/login'),
+            type: DioExceptionType.connectionError,
+          ),
+        ),
+      );
+      expect(await automatic, isA<ApiFailure<GeneralResponse>>());
+      expect(session.profile, cached);
+      final Future<ApiResult<GeneralResponse>?> retry = session.login(
+        username: 'b1',
+        password: 'unverified-retry',
+        rememberPassword: true,
+        autoLogin: true,
+      );
+      final _School retryClient = clients.last;
+      await retryClient.loginStarted.future;
+      expect(session.profile, isNull);
+      expect(session.authenticatedClient, isNull);
+      retryClient.loginResult.complete(
+        ApiFailure<GeneralResponse>(
+          DioException(
+            requestOptions: RequestOptions(path: '/login'),
+            type: DioExceptionType.receiveTimeout,
+          ),
+        ),
+      );
+      expect(await retry, isA<ApiFailure<GeneralResponse>>());
+      expect(preferences.getBool(Constants.prefAutoLogin, false), isTrue);
+      expect(session.rememberedPassword, 'test');
+      expect(
+        preferences.values[Constants.prefAutoLoginProfile],
+        cached.toRawJson(),
+      );
+
+      session.dispose();
+      createSession();
+      late Future<ApiResult<UserInfo>?> refresh;
+      final Future<ApiResult<GeneralResponse>?> next = session.restore(
+        loadProfile: () async {
+          refresh = session.refreshProfile();
+          await refresh;
+        },
+      );
+      expect(session.profile, cached);
+      expect(session.isAuthenticated, isFalse);
+      clients.single.accept();
+      expect(await next, isA<ApiSuccess<GeneralResponse>>());
+      clients.single.profileResult.complete(ApiSuccess<UserInfo>(fresh));
+      expect(await refresh, isA<ApiSuccess<UserInfo>>());
+      expect(session.authenticatedClient, same(clients.single));
+      expect(session.progress, SchoolLoginProgress.idle);
+      expect(session.profile, fresh);
+      expect(
+        preferences.values[Constants.prefAutoLoginProfile],
+        fresh.toRawJson(),
+      );
+    },
+  );
+
+  test(
     'a mismatched or corrupt snapshot cannot identify the signed-in user',
     () async {
       for (final String invalid in <String>['{invalid', other.toRawJson()]) {

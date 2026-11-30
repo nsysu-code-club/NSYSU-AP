@@ -99,11 +99,13 @@ class SchoolLoginSession extends ChangeNotifier {
     try {
       if (!automatic) {
         await _write(() async {
-          await _preferences.setBool(Constants.prefAutoLogin, false);
-          if (!autoLogin ||
-              _preferences.getString(Constants.prefUsername, '') != account) {
-            await _preferences.remove(Constants.prefAutoLoginProfile);
-          }
+          // Keep an existing opt-in for this account while a retry is pending.
+          // Replacement credentials are saved only after school verification.
+          final String savedAccount = _preferences
+              .getString(Constants.prefUsername, '')
+              .trim()
+              .toUpperCase();
+          if (!autoLogin || savedAccount != account) await _forgetSnapshot();
         });
         if (_client != client) return null;
       }
