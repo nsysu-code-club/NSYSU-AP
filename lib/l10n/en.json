@@ -1,4 +1,5 @@
 {
+  "logoutCleanupFailed": "You’re signed out, but some local data could not be cleared. Please try again.",
   "signingInPreview": "Signing in. You can browse while you wait.",
   "updatingProfilePreview": "Updating your profile. You can keep browsing.",
   "appName": "NSYSU AP",

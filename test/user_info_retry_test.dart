@@ -68,6 +68,7 @@ void main() {
     final _School school = _School();
     final SchoolLoginSession session = SchoolLoginSession(
       _Preferences(),
+      adoptLegacyCourses: (_) async {},
       newClient: () => school,
     );
     addTearDown(session.dispose);

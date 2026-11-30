@@ -3,14 +3,42 @@ import 'dart:convert';
 import 'package:ap_common/ap_common.dart';
 import 'package:ap_common_plugin/ap_common_plugin.dart';
 import 'package:crypto/crypto.dart';
-import 'package:nsysu_ap/config/constants.dart';
+import 'package:flutter/foundation.dart';
+import 'package:nsysu_ap/utils/legacy_course_adoption.dart';
+import 'package:nsysu_ap/utils/preference_writes.dart';
+
+class CourseCacheUpdate {
+  const CourseCacheUpdate(this.tag, this.isLatest);
+
+  final String tag;
+  final bool Function() isLatest;
+}
 
 /// Official timetables are disposable. Custom courses and their display and
 /// notification settings use the same account tag but survive a logout.
 class AccountCourseCache {
   static const String _coursePrefix = '${ApConstants.packageName}.course_data_';
+  static const String _notifyPrefix =
+      '${ApConstants.packageName}.course_notify_data_';
   static const String _accountTag = 'account-v1.';
-  static Future<void> _pending = Future<void>.value();
+  static Future<void>? _pending;
+  static final Map<String, Object> _requests = <String, Object>{};
+  static final ValueNotifier<CourseCacheUpdate?> _changes =
+      ValueNotifier<CourseCacheUpdate?>(null);
+
+  static ValueListenable<CourseCacheUpdate?> get changes => _changes;
+
+  /// Routes requesting the same account and semester share the latest request.
+  static bool Function() beginRefresh(String account, String semester) {
+    final String key = tag(account, semester);
+    _requests[key] = Object();
+    return _track(key);
+  }
+
+  static bool Function() _track(String key) {
+    final Object? request = _requests[key];
+    return () => identical(_requests[key], request);
+  }
 
   static String tag(String account, String semester) {
     final String normalized = account.trim().toUpperCase();
@@ -22,6 +50,14 @@ class AccountCourseCache {
     ApConstants.currentSemesterCode,
     ApConstants.semesterLatest,
   );
+
+  /// Claims pre-account course rows once, after school authentication.
+  static Future<void> adoptLegacy(String account) {
+    final String owner = tag(account, '');
+    return runExclusive(
+      () => LegacyCourseAdoption.run(PreferenceUtil.instance, owner),
+    );
+  }
 
   static CourseData? loadCurrent(String account) {
     final String currentTag = tag(account, currentSemester);
@@ -43,21 +79,22 @@ class AccountCourseCache {
     required CourseData official,
     required CourseData displayed,
     required bool Function() isCurrent,
-  }) => _enqueue(() async {
+  }) => runExclusive(() async {
     if (!isCurrent()) return;
+    final String key = tag(account, semester);
     await PreferenceUtil.instance.setString(
-      '$_coursePrefix${tag(account, semester)}',
+      '$_coursePrefix$key',
       official.toRawJson(),
     );
-    if (semester == currentSemester && isCurrent()) {
-      await _showWidget(displayed);
-    }
+    if (!isCurrent()) return;
+    _changes.value = CourseCacheUpdate(key, _track(key));
+    if (semester == currentSemester) await _showWidget(displayed);
   });
 
   static Future<void> showCurrentWidget(
     CourseData? data, {
     required bool Function() isCurrent,
-  }) => _enqueue(() async {
+  }) => runExclusive(() async {
     if (isCurrent()) await _showWidget(data);
   });
 
@@ -66,30 +103,66 @@ class AccountCourseCache {
       ? ApCommonPlugin.clearCourseWidget()
       : ApCommonPlugin.updateCourseWidget(data);
 
-  static Future<void> logout(String account) => _enqueue(() async {
-    final PreferenceUtil preferences = PreferenceUtil.instance;
-    final String? owned = account.isEmpty
-        ? null
-        : '$_coursePrefix${tag(account, '')}';
-    try {
-      for (final String key in preferences.getKeys().toList()) {
-        final bool unowned =
-            key.startsWith(_coursePrefix) &&
-            !key.startsWith('$_coursePrefix$_accountTag');
-        if (key == Constants.prefCourseData ||
-            unowned ||
-            (owned != null && key.startsWith(owned))) {
-          await preferences.remove(key);
-        }
-      }
-    } finally {
-      await ApCommonPlugin.clearCourseWidget();
+  static Future<void> logout(String account) {
+    final String? owner = account.isEmpty ? null : tag(account, '');
+    if (owner != null) {
+      _requests.removeWhere((String key, _) => key.startsWith(owner));
     }
-  });
+    return runExclusive(() async {
+      try {
+        await _removeKeys(
+          (String key) =>
+              LegacyCourseAdoption.isObsoleteOfficial(
+                PreferenceUtil.instance,
+                key,
+              ) ||
+              (owner != null && key.startsWith('$_coursePrefix$owner')),
+        );
+      } finally {
+        await ApCommonPlugin.clearCourseWidget();
+      }
+    });
+  }
 
-  static Future<void> _enqueue(Future<void> Function() operation) {
-    final Future<void> result = _pending.then((_) => operation());
-    _pending = result.then<void>((_) {}, onError: (Object _) {});
+  /// OS notification IDs are device-wide, including reminders from older
+  /// versions that used only a semester as their tag.
+  static Future<void> clearAllNotifications(NotificationUtil notifications) =>
+      runExclusive(() async {
+        await notifications.cancelAll();
+        await _removeKeys((String key) => key.startsWith(_notifyPrefix));
+      });
+
+  static Future<void> _removeKeys(bool Function(String) matches) async {
+    final PreferenceUtil prefs = PreferenceUtil.instance;
+    final List<String> keys = prefs.getKeys().where(matches).toList();
+    // A rejected platform deletion refreshes the preference cache from disk.
+    // Complete that reconciliation before mutating the next key.
+    (Object, StackTrace)? failure;
+    for (final String key in keys) {
+      try {
+        await PreferenceWrites.remove(prefs, key);
+      } catch (error, stack) {
+        failure ??= (error, stack);
+      }
+    }
+    if (failure != null) Error.throwWithStackTrace(failure.$1, failure.$2);
+  }
+
+  /// Serializes migrations, course writes, reminders and logout.
+  static Future<void> runExclusive(Future<void> Function() operation) {
+    final Future<void> result = (_pending ?? Future<void>.value()).then(
+      (_) => operation(),
+    );
+    late final Future<void> tail;
+    void release() {
+      if (identical(_pending, tail)) _pending = null;
+    }
+
+    tail = result.then<void>(
+      (_) => release(),
+      onError: (Object _) => release(),
+    );
+    _pending = tail;
     return result;
   }
 }

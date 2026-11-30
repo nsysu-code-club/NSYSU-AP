@@ -1,12 +1,14 @@
 import 'dart:async';
 
 import 'package:ap_common/ap_common.dart';
+import 'package:flutter/foundation.dart' show DebugPrintCallback;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nsysu_ap/app.dart';
 import 'package:nsysu_ap/config/constants.dart';
 import 'package:nsysu_ap/pages/login/login_page.dart';
 import 'package:nsysu_ap/pages/user_info_page.dart';
+import 'package:nsysu_ap/utils/account_course_cache.dart';
 import 'package:nsysu_ap/utils/school_login_session.dart';
 import 'package:nsysu_ap/widgets/share_data_widget.dart';
 import 'package:nsysu_crawler/nsysu_crawler.dart';
@@ -15,6 +17,11 @@ class _Preferences extends Fake implements PreferenceUtil {
   final Map<String, Object> values = <String, Object>{};
   Completer<void>? writing;
   Completer<void>? releaseWrite;
+  bool failSnapshotRemoval = false;
+  String? failedCourseWrite;
+  Completer<void>? savingAccount;
+  Completer<void>? releaseAccount;
+  int passwordWrites = 0;
 
   @override
   bool getBool(String key, bool def) => values[key] as bool? ?? def;
@@ -27,6 +34,7 @@ class _Preferences extends Fake implements PreferenceUtil {
 
   @override
   Future<void> setStringSecurity(String key, String value) async {
+    if (key == Constants.prefPassword) passwordWrites++;
     if (key == Constants.prefAutoLoginProfile && writing != null) {
       writing!.complete();
       await releaseWrite!.future;
@@ -35,15 +43,27 @@ class _Preferences extends Fake implements PreferenceUtil {
   }
 
   @override
-  Future<void> setString(String key, String value) async => values[key] = value;
+  Future<void> setString(String key, String value) async {
+    if (key == failedCourseWrite) throw StateError('synthetic storage failure');
+    if (key == Constants.prefUsername && savingAccount != null) {
+      savingAccount!.complete();
+      await releaseAccount!.future;
+    }
+    values[key] = value;
+  }
+
+  @override
+  Set<String> getKeys() => values.keys.toSet();
 
   @override
   Future<void> setBool(String key, bool value) async => values[key] = value;
 
   @override
   Future<bool> remove(String key) async {
-    values.remove(key);
-    return true;
+    if (failSnapshotRemoval && key == Constants.prefAutoLoginProfile) {
+      throw StateError('synthetic-private-value');
+    }
+    return values.remove(key) != null;
   }
 }
 
@@ -55,7 +75,9 @@ class _School extends Fake implements SelcrsHelper {
   final Completer<ApiResult<UserInfo>> emailResult =
       Completer<ApiResult<UserInfo>>();
   final Completer<void> loginStarted = Completer<void>();
+  Completer<ApiResult<UserInfo>>? nextProfile;
   int profileCalls = 0;
+  int emailCalls = 0;
 
   @override
   Future<ApiResult<GeneralResponse>> login({
@@ -70,12 +92,15 @@ class _School extends Fake implements SelcrsHelper {
   @override
   Future<ApiResult<UserInfo>> getUserInfo() {
     profileCalls++;
-    return profileResult.future;
+    return (profileCalls > 1 ? nextProfile : null)?.future ??
+        profileResult.future;
   }
 
   @override
-  Future<ApiResult<UserInfo>> changeMail({required String mail}) =>
-      emailResult.future;
+  Future<ApiResult<UserInfo>> changeMail({required String mail}) {
+    emailCalls++;
+    return emailResult.future;
+  }
 
   void accept() => loginResult.complete(
     ApiSuccess<GeneralResponse>(GeneralResponse.success()),
@@ -133,10 +158,11 @@ void main() {
     registerApCommonCore(preference: preferences);
   });
 
-  void createSession() {
+  void createSession({Future<void> Function(String)? adoptLegacyCourses}) {
     clients = <_School>[];
     session = SchoolLoginSession(
       preferences,
+      adoptLegacyCourses: adoptLegacyCourses ?? (_) async {},
       newClient: () {
         final _School client = _School();
         clients.add(client);
@@ -149,6 +175,11 @@ void main() {
     preferences.values.clear();
     preferences.writing = null;
     preferences.releaseWrite = null;
+    preferences.failSnapshotRemoval = false;
+    preferences.failedCourseWrite = null;
+    preferences.savingAccount = null;
+    preferences.releaseAccount = null;
+    preferences.passwordWrites = 0;
     createSession();
   });
   tearDown(() => session.dispose());
@@ -159,6 +190,134 @@ void main() {
     createSession();
     seed();
   }
+
+  group('legacy timetable adoption on verified login', () {
+    const String semester = '1151';
+    const Course legacyCourse = Course(
+      code: 'custom_existing',
+      title: 'Existing course',
+      instructors: <String>[],
+      times: <SectionTime>[SectionTime(weekday: 1, index: 0)],
+    );
+    late List<String> attempts;
+    Completer<void>? firstMigrationFinished;
+    Completer<void>? releaseFirstLogin;
+
+    List<Course> coursesFor(String account) => CustomCourseData.load(
+      AccountCourseCache.tag(account, semester),
+    ).courses;
+
+    Future<ApiResult<GeneralResponse>?> acceptManual(String account) {
+      final Future<ApiResult<GeneralResponse>?> result = loginManually(account);
+      clients.last.accept();
+      return result;
+    }
+
+    setUp(() {
+      attempts = <String>[];
+      firstMigrationFinished = null;
+      releaseFirstLogin = null;
+      seed();
+      CustomCourseData(courses: <Course>[legacyCourse]).save(semester);
+      session.dispose();
+      createSession(
+        adoptLegacyCourses: (String account) async {
+          attempts.add(account);
+          await AccountCourseCache.adoptLegacy(account);
+          if (account == 'B1' && firstMigrationFinished != null) {
+            firstMigrationFinished!.complete();
+            await releaseFirstLogin!.future;
+          }
+        },
+      );
+    });
+
+    test(
+      'preview and rejection preserve data for the first verified owner',
+      () async {
+        final Future<ApiResult<GeneralResponse>?> failed = session.restore();
+        expect(session.profile, cached);
+        expect(attempts, isEmpty);
+        clients.single.loginResult.complete(
+          ApiError<GeneralResponse>(GeneralResponse.unknownError()),
+        );
+        await failed;
+        expect(attempts, isEmpty);
+        expect(CustomCourseData.load(semester).courses, <Course>[legacyCourse]);
+
+        List<Course>? visibleAtSignIn;
+        session.addListener(() {
+          if (session.isAuthenticated && session.account == 'B1') {
+            visibleAtSignIn ??= coursesFor('B1');
+          }
+        });
+        final Future<ApiResult<GeneralResponse>?> verified = session.restore();
+        clients.last.accept();
+        expect(await verified, isA<ApiSuccess<GeneralResponse>>());
+        expect(visibleAtSignIn, <Course>[legacyCourse]);
+        await session.logout();
+        await acceptManual('B2');
+        expect(coursesFor('B2'), isEmpty);
+        expect(coursesFor('B1'), <Course>[legacyCourse]);
+        expect(attempts, <String>['B1', 'B2']);
+      },
+    );
+
+    test(
+      'a retired school response cannot claim the new account data',
+      () async {
+        final Future<ApiResult<GeneralResponse>?> old = session.restore();
+        final _School first = clients.single;
+        await session.logout();
+        await acceptManual('B2');
+        first.accept();
+        expect(await old, isNull);
+        expect(attempts, <String>['B2']);
+        expect(coursesFor('B1'), isEmpty);
+        expect(coursesFor('B2'), <Course>[legacyCourse]);
+        expect(session.account, 'B2');
+      },
+    );
+
+    test(
+      'an old migration completion cannot publish a retired session',
+      () async {
+        firstMigrationFinished = Completer<void>();
+        releaseFirstLogin = Completer<void>();
+        final Future<ApiResult<GeneralResponse>?> old = session.restore();
+        final _School first = clients.single;
+        first.accept();
+        await firstMigrationFinished!.future;
+        expect(session.authenticatedClient, isNull);
+        await session.logout();
+        await acceptManual('B2');
+        releaseFirstLogin!.complete();
+        expect(await old, isNull);
+        expect(first.profileCalls, 0);
+        expect(session.authenticatedClient, same(clients.last));
+        expect(coursesFor('B2'), isEmpty);
+        expect(coursesFor('B1'), <Course>[legacyCourse]);
+      },
+    );
+
+    test('storage failure allows login and only its owner can retry', () async {
+      final String destination = AccountCourseCache.tag('B1', semester);
+      preferences.failedCourseWrite =
+          '${ApConstants.packageName}.custom_course_data_$destination';
+      expect(await acceptManual('B1'), isA<ApiSuccess<GeneralResponse>>());
+      expect(session.isAuthenticated, isTrue);
+      expect(CustomCourseData.load(semester).courses, <Course>[legacyCourse]);
+      expect(coursesFor('B1'), isEmpty);
+      await session.logout();
+      preferences.failedCourseWrite = null;
+      await acceptManual('B2');
+      expect(coursesFor('B2'), isEmpty);
+      await session.logout();
+      await acceptManual('b1');
+      expect(coursesFor('B1'), <Course>[legacyCourse]);
+      expect(attempts, <String>['B1', 'B2', 'B1']);
+    });
+  });
 
   test(
     'opt-in return displays matching cached data before authentication',
@@ -266,7 +425,11 @@ void main() {
       expect(session.progress, SchoolLoginProgress.idle);
       expect(session.profile, cached);
       expect(
-        await session.refreshProfile(newEmail: 'changed@example.test'),
+        await session.changeEmail(
+          newEmail: 'changed@example.test',
+          account: 'B1',
+          attempt: session.loginAttempt,
+        ),
         isNull,
       );
       expect(
@@ -356,6 +519,66 @@ void main() {
     },
   );
 
+  test('removes malformed snapshots but preserves a newer valid one', () async {
+    seed();
+    preferences.values[Constants.prefAutoLoginProfile] = '{not json';
+    final Future<ApiResult<GeneralResponse>?> first = session.restore();
+    clients.last.accept();
+    await first;
+    expect(preferences.values, isNot(contains(Constants.prefAutoLoginProfile)));
+
+    preferences.values[Constants.prefAutoLoginProfile] = 123;
+    final Future<ApiResult<GeneralResponse>?> second = session.restore();
+    expect(session.profile, isNull);
+    preferences.values[Constants.prefAutoLoginProfile] = fresh.toRawJson();
+    clients.last.accept();
+    await second;
+    expect(
+      preferences.values[Constants.prefAutoLoginProfile],
+      fresh.toRawJson(),
+    );
+  });
+
+  test('a cached profile stays read-only through failure and retry', () async {
+    seed();
+    late Future<ApiResult<UserInfo>?> initial;
+    final Future<ApiResult<GeneralResponse>?> login = session.restore(
+      loadProfile: () async {
+        initial = session.refreshProfile();
+        await initial;
+      },
+    );
+    final int attempt = session.loginAttempt;
+    final _School school = clients.single;
+    school.accept();
+    await login;
+    Future<ApiResult<UserInfo>?> edit(String account, int origin) =>
+        session.changeEmail(
+          newEmail: 'updated@example.test',
+          account: account,
+          attempt: origin,
+        );
+    expect(await edit('B1', attempt), isNull);
+    school.profileResult.complete(
+      ApiError<UserInfo>(GeneralResponse.unknownError()),
+    );
+    await initial;
+    expect(session.profile, cached);
+    expect(session.hasLiveProfile, isFalse);
+    expect(await edit('B1', attempt), isNull);
+    school.nextProfile = Completer<ApiResult<UserInfo>>();
+    final Future<ApiResult<UserInfo>?> retry = session.refreshProfile();
+    school.nextProfile!.complete(ApiSuccess<UserInfo>(fresh));
+    await retry;
+    expect(session.hasLiveProfile, isTrue);
+    expect(await edit('B2', attempt), isNull);
+    expect(await edit('B1', attempt - 1), isNull);
+    expect(school.emailCalls, 0);
+    school.emailResult.complete(ApiSuccess<UserInfo>(fresh));
+    expect(await edit(' b1 ', attempt), isA<ApiSuccess<UserInfo>>());
+    expect(school.emailCalls, 1);
+  });
+
   test(
     'wrong account or an empty school response cannot replace the snapshot',
     () async {
@@ -442,6 +665,93 @@ void main() {
       );
     },
   );
+
+  for (final bool signOut in <bool>[true, false]) {
+    final String action = signOut ? 'logout' : 'disable auto-login';
+    test('$action blocks restore before queued cleanup has run', () async {
+      seed();
+      final Future<ApiResult<GeneralResponse>?> original = session.restore();
+      final _School first = clients.single;
+      final int oldAttempt = session.loginAttempt;
+      final Future<void> cleared = signOut
+          ? session.logout()
+          : session.disableAutoLogin();
+      final int clientCount = clients.length;
+      expect(session.isCurrentAttempt(oldAttempt), isFalse);
+      expect(preferences.getBool(Constants.prefAutoLogin, false), isTrue);
+      final Future<ApiResult<GeneralResponse>?> raced = session.restore();
+      expect(session.profile, isNull);
+      expect(clients, hasLength(clientCount));
+      first.accept();
+      expect(await raced, isNull);
+      expect(await original, isNull);
+      await cleared;
+      expect(session.authenticatedClient, isNull);
+      expect(session.hasLiveProfile, isFalse);
+
+      final Future<ApiResult<GeneralResponse>?> optIn = loginManually(
+        'B1',
+        autoLogin: true,
+      );
+      clients.last.accept();
+      await optIn;
+      final Future<ApiResult<GeneralResponse>?> next = session.restore();
+      clients.last.accept();
+      expect(await next, isA<ApiSuccess<GeneralResponse>>());
+    });
+  }
+
+  test(
+    'a failed cleanup keeps restore revoked and the write queue usable',
+    () async {
+      seed();
+      preferences.failSnapshotRemoval = true;
+      final List<String> logs = <String>[];
+      final DebugPrintCallback previous = debugPrint;
+      debugPrint = (String? text, {int? wrapWidth}) => logs.add(text ?? '');
+      try {
+        await expectLater(session.logout(), throwsStateError);
+        expect(logs.any((String line) => line.contains('StateError')), isTrue);
+        expect(logs.join(), isNot(contains('synthetic-private-value')));
+        expect(await session.restore(), isNull);
+        preferences.failSnapshotRemoval = false;
+        await session.logout();
+        expect(
+          preferences.values,
+          isNot(contains(Constants.prefAutoLoginProfile)),
+        );
+      } finally {
+        debugPrint = previous;
+      }
+    },
+  );
+
+  test('opting out stops obsolete credential writes', () async {
+    seed();
+    preferences.savingAccount = Completer<void>();
+    preferences.releaseAccount = Completer<void>();
+    final Future<ApiResult<GeneralResponse>?> login = loginManually(
+      'B1',
+      autoLogin: true,
+    );
+    clients.single.accept();
+    await preferences.savingAccount!.future;
+    final Future<void> disabled = session.setRememberPassword(false);
+    preferences.releaseAccount!.complete();
+    expect(await login, isNull);
+    await disabled;
+    expect(preferences.passwordWrites, 0);
+    expect(preferences.values, isNot(contains(Constants.prefPassword)));
+    expect(preferences.values[Constants.prefRememberPassword], isFalse);
+    expect(preferences.values[Constants.prefAutoLogin], isFalse);
+    expect(session.authenticatedClient, isNull);
+  });
+
+  test('a redundant logout succeeds with an absent snapshot', () async {
+    await session.logout();
+    await session.logout();
+    expect(await session.restore(), isNull);
+  });
 
   test(
     'logout drains a profile write already in progress before clearing',
@@ -534,14 +844,13 @@ void main() {
     final _School school = clients.single;
     school.accept();
     await login;
-    final Future<ApiResult<UserInfo>?> edit = session.refreshProfile(
-      newEmail: 'updated@example.test',
-    );
+    school.nextProfile = Completer<ApiResult<UserInfo>>();
+    final Future<ApiResult<UserInfo>?> replacement = session.refreshProfile();
     school.profileResult.complete(ApiSuccess<UserInfo>(cached));
     expect(await initial, isNull);
     expect(session.progress, SchoolLoginProgress.loadingProfile);
-    school.emailResult.complete(ApiSuccess<UserInfo>(fresh));
-    await edit;
+    school.nextProfile!.complete(ApiSuccess<UserInfo>(fresh));
+    await replacement;
     expect(session.progress, SchoolLoginProgress.idle);
     expect(session.profile, fresh);
   });
@@ -559,8 +868,11 @@ void main() {
       await session.logout();
       expect(session.authenticatedClient, isNull);
       expect(session.progress, SchoolLoginProgress.idle);
-      seed();
-      final Future<ApiResult<GeneralResponse>?> second = session.restore(
+      final Future<ApiResult<GeneralResponse>?> second = session.login(
+        username: 'B1',
+        password: 'test',
+        rememberPassword: true,
+        autoLogin: true,
         loadProfile: () => throw StateError('profile loader failed'),
       );
       oldLoader.completeError(StateError('old loader failed'));
@@ -598,11 +910,24 @@ void main() {
     clients.single.accept();
     await authentication;
     await tester.pump();
-    expect(find.byIcon(Icons.edit), findsOneWidget);
+    expect(find.byIcon(Icons.edit), findsNothing);
     clients.single.profileResult.complete(ApiSuccess<UserInfo>(fresh));
     await session.refreshProfile();
     await tester.pump();
     expect(find.text('Updated'), findsOneWidget);
+    expect(find.byIcon(Icons.edit), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.edit));
+    await tester.pumpAndSettle();
+    final Future<ApiResult<GeneralResponse>?> replacement = session.restore();
+    final _School next = clients.last;
+    next.accept();
+    await replacement;
+    next.profileResult.complete(ApiSuccess<UserInfo>(fresh));
+    await tester.pump();
+    expect(session.hasLiveProfile, isTrue);
+    await tester.tap(find.text(ap.confirm));
+    await tester.pumpAndSettle();
+    expect(next.emailCalls, 0);
     await session.logout();
     await tester.pump();
     expect(find.text('Updated'), findsNothing);

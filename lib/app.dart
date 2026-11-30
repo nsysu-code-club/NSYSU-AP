@@ -16,6 +16,7 @@ import 'package:nsysu_ap/pages/home_page.dart';
 import 'package:nsysu_ap/pages/setting_page.dart';
 import 'package:nsysu_ap/pages/study/course_page.dart';
 import 'package:nsysu_ap/pages/study/score_page.dart';
+import 'package:nsysu_ap/utils/account_course_cache.dart';
 import 'package:nsysu_ap/utils/app_locale_controller.dart';
 import 'package:nsysu_ap/utils/app_localizations.dart';
 import 'package:nsysu_ap/utils/school_login_session.dart';
@@ -51,8 +52,10 @@ class MyAppState extends State<MyApp> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
-    loginSession = SchoolLoginSession(PreferenceUtil.instance)
-      ..addListener(update);
+    loginSession = SchoolLoginSession(
+      PreferenceUtil.instance,
+      adoptLegacyCourses: AccountCourseCache.adoptLegacy,
+    )..addListener(update);
     _analytics = FirebaseUtils.init();
     _localeController = AppLocaleController();
     themeMode =

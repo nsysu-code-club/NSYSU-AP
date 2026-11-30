@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:ap_common/ap_common.dart';
 import 'package:flutter/material.dart';
 import 'package:nsysu_ap/app.dart';
@@ -14,7 +16,7 @@ class UserInfoPage extends StatefulWidget {
 }
 
 class _UserInfoPageState extends State<UserInfoPage> {
-  bool _retrying = false;
+  int? _retryingAttempt;
 
   @override
   void initState() {
@@ -29,6 +31,7 @@ class _UserInfoPageState extends State<UserInfoPage> {
   Widget build(BuildContext context) {
     final MyAppState appState = ShareDataWidget.of(context)!.data;
     final SchoolLoginSession session = appState.loginSession;
+    final int attempt = session.loginAttempt;
     final UserInfo? profile = session.profile;
     if (session.account != widget.account.trim().toUpperCase() ||
         (profile == null && !session.isAuthenticated)) {
@@ -39,7 +42,8 @@ class _UserInfoPageState extends State<UserInfoPage> {
     }
     if (profile == null) {
       final bool loading =
-          _retrying || session.progress == SchoolLoginProgress.loadingProfile;
+          _retryingAttempt == attempt ||
+          session.progress == SchoolLoginProgress.loadingProfile;
       return Scaffold(
         appBar: AppBar(title: Text(ap.userInfo)),
         body: Center(
@@ -50,7 +54,7 @@ class _UserInfoPageState extends State<UserInfoPage> {
                   children: <Widget>[
                     Text(ap.noData),
                     TextButton.icon(
-                      onPressed: () => _retryProfile(appState),
+                      onPressed: () => _retryProfile(appState, attempt),
                       icon: const Icon(Icons.refresh),
                       label: Text(ap.retry),
                     ),
@@ -63,16 +67,17 @@ class _UserInfoPageState extends State<UserInfoPage> {
       userInfo: profile,
       onRefresh: session.isAuthenticated
           ? () async {
+              if (!session.isCurrentAttempt(attempt)) return null;
               await appState.getUserInfo();
-              return session.profile;
+              return session.isCurrentAttempt(attempt) ? session.profile : null;
             }
           : null,
       actions: <Widget>[
-        if (session.isAuthenticated)
+        if (session.hasLiveProfile)
           IconButton(
             icon: const Icon(Icons.edit),
             tooltip: ap.changeEmail,
-            onPressed: () => _editEmail(session, profile),
+            onPressed: () => _editEmail(session, profile, attempt),
           )
         else if (session.progress == SchoolLoginProgress.idle)
           Center(child: Text(ap.offlineMode)),
@@ -80,22 +85,30 @@ class _UserInfoPageState extends State<UserInfoPage> {
     );
   }
 
-  Future<void> _retryProfile(MyAppState appState) async {
+  Future<void> _retryProfile(MyAppState appState, int attempt) async {
     final SchoolLoginSession session = appState.loginSession;
-    if (_retrying ||
+    if (_retryingAttempt == attempt ||
+        !session.isCurrentAttempt(attempt) ||
         !session.isAuthenticated ||
         session.account != widget.account.trim().toUpperCase()) {
       return;
     }
-    setState(() => _retrying = true);
+    setState(() => _retryingAttempt = attempt);
     try {
       await appState.getUserInfo();
     } finally {
-      if (mounted) setState(() => _retrying = false);
+      if (mounted && _retryingAttempt == attempt) {
+        setState(() => _retryingAttempt = null);
+      }
     }
   }
 
-  Future<void> _editEmail(SchoolLoginSession session, UserInfo profile) async {
+  Future<void> _editEmail(
+    SchoolLoginSession session,
+    UserInfo profile,
+    int attempt,
+  ) async {
+    if (!session.isCurrentAttempt(attempt) || !session.hasLiveProfile) return;
     String email = profile.email ?? '';
     final String? newEmail = await showDialog<String>(
       context: context,
@@ -115,23 +128,31 @@ class _UserInfoPageState extends State<UserInfoPage> {
     );
     if (!mounted ||
         newEmail == null ||
-        !session.isAuthenticated ||
+        !session.isCurrentAttempt(attempt) ||
+        !session.hasLiveProfile ||
+        session.profile?.email != profile.email ||
         session.account != widget.account.trim().toUpperCase()) {
       return;
     }
-    showDialog<void>(
+    final NavigatorState navigator = Navigator.of(context, rootNavigator: true);
+    final DialogRoute<void> saving = DialogRoute<void>(
       context: context,
       builder: (_) =>
           PopScope(canPop: false, child: ProgressDialog(ap.loading)),
       barrierDismissible: false,
     );
+    unawaited(navigator.push(saving));
     final ApiResult<UserInfo>? result;
     try {
-      result = await session.refreshProfile(newEmail: newEmail);
+      result = await session.changeEmail(
+        newEmail: newEmail,
+        account: widget.account,
+        attempt: attempt,
+      );
     } finally {
-      if (mounted) Navigator.pop(context);
+      if (saving.isActive) navigator.removeRoute(saving);
     }
-    if (!mounted) return;
+    if (!mounted || !session.isCurrentAttempt(attempt)) return;
     switch (result) {
       case ApiSuccess<UserInfo>():
         UiUtil.instance.showToast(context, ap.updateSuccess);

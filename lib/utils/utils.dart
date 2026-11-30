@@ -12,9 +12,11 @@ import 'package:url_launcher/url_launcher.dart';
 class Utils {
   static Future<void> openConfirmForm(
     BuildContext context, {
-    required bool mounted,
+    required bool Function() isCurrentAttempt,
     required String username,
   }) async {
+    final ModalRoute<dynamic>? route = ModalRoute.of(context);
+    if (route?.isCurrent != true || !isCurrentAttempt()) return;
     String confirmFormUrl = '';
     try {
       final FirebaseRemoteConfig remoteConfig = FirebaseRemoteConfig.instance;
@@ -32,8 +34,10 @@ class Utils {
       );
     }
     await Future<void>.delayed(const Duration(seconds: 1));
+    if (!context.mounted || route?.isCurrent != true || !isCurrentAttempt()) {
+      return;
+    }
     if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
-      if (!context.mounted) return;
       Navigator.push(
         context,
         CupertinoPageRoute<dynamic>(
@@ -44,11 +48,7 @@ class Utils {
         ),
       );
     } else {
-      await launchUrl(
-        Uri.parse(
-          sprintf(confirmFormUrl, <String>[username]),
-        ),
-      );
+      await launchUrl(Uri.parse(sprintf(confirmFormUrl, <String>[username])));
     }
   }
 

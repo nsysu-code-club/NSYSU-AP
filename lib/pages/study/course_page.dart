@@ -8,6 +8,7 @@ import 'package:nsysu_ap/utils/account_course_cache.dart';
 import 'package:nsysu_ap/utils/app_localizations.dart';
 import 'package:nsysu_ap/utils/school_login_session.dart';
 import 'package:nsysu_ap/utils/utils.dart';
+import 'package:nsysu_ap/widgets/course_reminder_picker.dart';
 import 'package:nsysu_ap/widgets/share_data_widget.dart';
 import 'package:nsysu_crawler/nsysu_crawler.dart';
 
@@ -31,8 +32,6 @@ class CoursePageState extends State<CoursePage> {
 
   CustomCourseData _customCourseData = CustomCourseData();
 
-  CourseNotifyData? notifyData;
-
   String? customStateHint;
   String? customHint;
 
@@ -45,6 +44,7 @@ class CoursePageState extends State<CoursePage> {
   late SchoolLoginSession _session;
   SelcrsHelper? _client;
   int _request = 0;
+  bool Function()? _latestRefresh;
 
   String get courseNotifyCacheKey => AccountCourseCache.tag(
     _session.account,
@@ -57,6 +57,7 @@ class CoursePageState extends State<CoursePage> {
   @override
   void initState() {
     super.initState();
+    AccountCourseCache.changes.addListener(_useNewerCourseData);
     AnalyticsUtil.instance.setCurrentScreen('CoursePage', 'course_page.dart');
   }
 
@@ -72,11 +73,11 @@ class CoursePageState extends State<CoursePage> {
     }
     _client = client;
     _request++;
+    _latestRefresh = null;
     semesterData = null;
     _apiCourseData = null;
     courseData = CourseData.empty();
     _customCourseData = CustomCourseData();
-    notifyData = null;
     customHint = null;
     state = CourseState.loading;
     if (client != null) _getSemester(client);
@@ -84,6 +85,7 @@ class CoursePageState extends State<CoursePage> {
 
   @override
   void dispose() {
+    AccountCourseCache.changes.removeListener(_useNewerCourseData);
     _pickerController.dispose();
     super.dispose();
   }
@@ -96,11 +98,13 @@ class CoursePageState extends State<CoursePage> {
         body: Center(child: Text(ap.notLogin)),
       );
     }
+    final CustomCourseData visibleCustom = _customCourseData;
+    final String tag = courseNotifyCacheKey;
+    final SelcrsHelper? client = _client;
     return CourseScaffold(
       key: ValueKey<String>(courseNotifyCacheKey),
       state: state,
       courseData: courseData,
-      notifyData: notifyData,
       semesterData: semesterData,
       semesterPickerUiConfig: semesterPickerUiConfig,
       semesterPickerController: _pickerController,
@@ -118,15 +122,34 @@ class CoursePageState extends State<CoursePage> {
         await _getCourseTables();
       },
       customHint: isOffline ? ap.offlineCourse : null,
-      enableNotifyControl:
-          semesterData != null &&
-          semesterData?.currentSemester.code == defaultSemesterCode,
+      enableNotifyControl: false,
       courseNotifySaveKey: courseNotifyCacheKey,
       enableCaptureCourseTable: true,
       enableCustomCourse: true,
       customCourseData: _customCourseData,
-      onCustomCourseChanged: _onCustomCourseChanged,
-      actions: const <Widget>[],
+      onCustomCourseChanged: (CustomCourseData data) {
+        if (identical(visibleCustom, _customCourseData)) {
+          _onCustomCourseChanged(data);
+        }
+      },
+      actions: <Widget>[
+        if (semesterData != null &&
+            semesterData!.currentSemester.code == defaultSemesterCode)
+          IconButton(
+            tooltip: ap.courseNotify,
+            icon: const Icon(Icons.alarm),
+            onPressed: () => showCourseReminderPicker(
+              context,
+              session: _session,
+              tag: tag,
+              timetable: courseData,
+              isCurrent: () =>
+                  mounted &&
+                  _session.authenticatedClient == client &&
+                  courseNotifyCacheKey == tag,
+            ),
+          ),
+      ],
     );
   }
 
@@ -136,6 +159,7 @@ class CoursePageState extends State<CoursePage> {
     final int request = _request;
     if (client == null ||
         !_current(client, request) ||
+        _latestRefresh?.call() != true ||
         official == null ||
         data.tag != courseNotifyCacheKey) {
       return;
@@ -149,7 +173,10 @@ class CoursePageState extends State<CoursePage> {
         AccountCourseCache.currentSemester) {
       AccountCourseCache.showCurrentWidget(
         courseData,
-        isCurrent: () => _current(client, request),
+        isCurrent: () =>
+            _session.authenticatedClient == client &&
+            _request == request &&
+            _latestRefresh?.call() == true,
       );
     }
   }
@@ -274,43 +301,86 @@ class CoursePageState extends State<CoursePage> {
     final String account = _session.account;
     final Semester semester = semesterData!.currentSemester;
     final String tag = courseNotifyCacheKey;
-    notifyData = CourseNotifyData.load(tag);
+    final bool Function() latest = AccountCourseCache.beginRefresh(
+      account,
+      semester.code,
+    );
+    _latestRefresh = latest;
+    bool canSave() =>
+        _session.authenticatedClient == client &&
+        _request == request &&
+        latest();
     final ApiResult<CourseData> result = await client.getCourseData(
       username: account,
       timeCodeConfig: timeCodeConfig,
       semester: semester.code,
     );
-    if (!_current(client, request)) return;
+    if (!canSave()) return;
     switch (result) {
       case ApiSuccess<CourseData>(:final CourseData data):
-        _apiCourseData = data;
-        _customCourseData = CustomCourseData.load(tag);
-        courseData = data.mergeCustom(_customCourseData.courses);
-        setState(() {
-          if (courseData.courses.isEmpty) {
-            state = CourseState.empty;
-            _pickerController.markSemesterEmpty(semester);
-          } else {
-            state = CourseState.finish;
-            _pickerController.markSemesterHasData(semester);
-          }
-        });
+        final CustomCourseData custom = CustomCourseData.load(tag);
+        final CourseData displayed = data.mergeCustom(custom.courses);
+        if (mounted) _displayCourseData(data, custom, displayed, semester);
         await AccountCourseCache.save(
           account: account,
           semester: semester.code,
           official: data,
-          displayed: courseData,
-          isCurrent: () => _current(client, request),
+          displayed: displayed,
+          isCurrent: canSave,
         );
       case ApiFailure<CourseData>():
+        if (!mounted) return;
         _pickerController.markSemesterHasData(semester);
         setState(() {
           customHint = ap.offlineCourse;
           state = CourseState.finish;
         });
       case ApiError<CourseData>():
+        if (!mounted) return;
         _pickerController.markSemesterHasData(semester);
         setState(() => state = CourseState.error);
     }
+  }
+
+  void _useNewerCourseData() {
+    final CourseCacheUpdate? update = AccountCourseCache.changes.value;
+    if (update == null ||
+        _client == null ||
+        _client != _session.authenticatedClient ||
+        semesterData == null ||
+        _latestRefresh?.call() != false ||
+        update.tag != courseNotifyCacheKey) {
+      return;
+    }
+    final CourseData? official = CourseData.load(update.tag);
+    if (official == null) return;
+    final CustomCourseData custom = CustomCourseData.load(update.tag);
+    _latestRefresh = update.isLatest;
+    _displayCourseData(
+      official,
+      custom,
+      official.mergeCustom(custom.courses),
+      semesterData!.currentSemester,
+    );
+  }
+
+  void _displayCourseData(
+    CourseData official,
+    CustomCourseData custom,
+    CourseData displayed,
+    Semester semester,
+  ) {
+    setState(() {
+      _apiCourseData = official;
+      _customCourseData = custom;
+      courseData = displayed;
+      if (displayed.courses.isEmpty) {
+        state = CourseState.empty;
+        _pickerController.markSemesterEmpty(semester);
+      } else {
+        state = CourseState.finish;
+        _pickerController.markSemesterHasData(semester);
+      }
+    });
   }
 }

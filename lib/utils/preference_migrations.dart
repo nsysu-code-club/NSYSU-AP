@@ -1,5 +1,6 @@
 import 'package:ap_common/ap_common.dart';
 import 'package:nsysu_ap/config/constants.dart';
+import 'package:nsysu_ap/utils/legacy_course_adoption.dart';
 
 /// Runs migrations introduced after the last successfully initialized build.
 Future<void> migratePreferences(
@@ -16,11 +17,10 @@ Future<void> migratePreferences(
 
   if (previousBuild < legacyCourseMigrationBuild) {
     // The package's migrateFrom0_10 uses contains('course_data'), which also
-    // deletes custom_course_data. Only invalidate official course caches.
+    // deletes custom courses. Keep readable official rows for first login.
     final Set<String> keys = preferences.getKeys();
     for (final String key in keys) {
-      if (key == Constants.prefCourseData ||
-          key.startsWith('${ApConstants.packageName}.course_data_')) {
+      if (LegacyCourseAdoption.isObsoleteOfficial(preferences, key)) {
         if (await preferences.remove(key) != true) {
           throw StateError('Could not remove legacy course cache');
         }

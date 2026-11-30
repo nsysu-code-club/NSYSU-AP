@@ -39,6 +39,7 @@ class AppLocalizationsJa extends AppLocalizations with BaseTranslations<AppLocal
 	AppLocalizationsJa $copyWith({TranslationMetadata<AppLocale, AppLocalizations>? meta}) => AppLocalizationsJa(meta: meta ?? this.$meta);
 
 	// Translations
+	@override String get logoutCleanupFailed => 'ログアウトしましたが、一部の端末内データを削除できませんでした。もう一度お試しください。';
 	@override String get signingInPreview => 'ログイン中です。先に閲覧できます。';
 	@override String get updatingProfilePreview => '個人情報を更新中です。そのまま閲覧できます。';
 	@override String get appName => 'NSYSU AP';
@@ -151,6 +152,7 @@ class _AppLocalizationsEnrollCertificateJa extends AppLocalizationsEnrollCertifi
 extension on AppLocalizationsJa {
 	dynamic _flatMapFunction(String path) {
 		return switch (path) {
+			'logoutCleanupFailed' => 'ログアウトしましたが、一部の端末内データを削除できませんでした。もう一度お試しください。',
 			'signingInPreview' => 'ログイン中です。先に閲覧できます。',
 			'updatingProfilePreview' => '個人情報を更新中です。そのまま閲覧できます。',
 			'appName' => 'NSYSU AP',
