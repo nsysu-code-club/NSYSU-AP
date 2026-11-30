@@ -1,4 +1,19 @@
 {
+  "unreleased": {
+    "version": "unreleased",
+    "visible": false,
+    "date": "2026/11/30",
+    "zh-TW": [
+      "啟用自動登入後，可在背景登入及更新資料時先預覽已儲存的個人資料，並繼續瀏覽其他頁面",
+      "登入成功後若個人資料載入失敗，可在個資頁重試，無須重新登入",
+      "登出時會清除個資快照及該帳號的校方課表快取，切換帳號後只會顯示自己的課表"
+    ],
+    "en-US": [
+      "With auto-login enabled, you can preview your saved profile and keep browsing while the app signs in and refreshes your details.",
+      "If your profile fails to load after sign-in, you can retry from the profile page without signing in again.",
+      "Signing out clears your saved profile and cached school timetable, so each account sees only its own courses."
+    ]
+  },
   "20101": {
     "version": "2.1.1",
     "visible": true,
