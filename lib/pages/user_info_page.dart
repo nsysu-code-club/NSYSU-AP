@@ -14,6 +14,8 @@ class UserInfoPage extends StatefulWidget {
 }
 
 class _UserInfoPageState extends State<UserInfoPage> {
+  bool _retrying = false;
+
   @override
   void initState() {
     super.initState();
@@ -28,10 +30,33 @@ class _UserInfoPageState extends State<UserInfoPage> {
     final MyAppState appState = ShareDataWidget.of(context)!.data;
     final SchoolLoginSession session = appState.loginSession;
     final UserInfo? profile = session.profile;
-    if (profile == null || profile.id != widget.account) {
+    if (session.account != widget.account.trim().toUpperCase() ||
+        (profile == null && !session.isAuthenticated)) {
       return Scaffold(
         appBar: AppBar(),
         body: Center(child: Text(ap.notLogin)),
+      );
+    }
+    if (profile == null) {
+      final bool loading =
+          _retrying || session.progress == SchoolLoginProgress.loadingProfile;
+      return Scaffold(
+        appBar: AppBar(title: Text(ap.userInfo)),
+        body: Center(
+          child: loading
+              ? CircularProgressIndicator(semanticsLabel: ap.loading)
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Text(ap.noData),
+                    TextButton.icon(
+                      onPressed: () => _retryProfile(appState),
+                      icon: const Icon(Icons.refresh),
+                      label: Text(ap.retry),
+                    ),
+                  ],
+                ),
+        ),
       );
     }
     return UserInfoScaffold(
@@ -55,6 +80,21 @@ class _UserInfoPageState extends State<UserInfoPage> {
     );
   }
 
+  Future<void> _retryProfile(MyAppState appState) async {
+    final SchoolLoginSession session = appState.loginSession;
+    if (_retrying ||
+        !session.isAuthenticated ||
+        session.account != widget.account.trim().toUpperCase()) {
+      return;
+    }
+    setState(() => _retrying = true);
+    try {
+      await appState.getUserInfo();
+    } finally {
+      if (mounted) setState(() => _retrying = false);
+    }
+  }
+
   Future<void> _editEmail(SchoolLoginSession session, UserInfo profile) async {
     String email = profile.email ?? '';
     final String? newEmail = await showDialog<String>(
@@ -76,7 +116,7 @@ class _UserInfoPageState extends State<UserInfoPage> {
     if (!mounted ||
         newEmail == null ||
         !session.isAuthenticated ||
-        session.profile?.id != widget.account) {
+        session.account != widget.account.trim().toUpperCase()) {
       return;
     }
     showDialog<void>(

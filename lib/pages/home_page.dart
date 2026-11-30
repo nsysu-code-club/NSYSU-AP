@@ -351,24 +351,41 @@ class HomePageState extends State<HomePage> {
 
   Widget _buildDrawer() {
     final ColorScheme colorScheme = Theme.of(context).colorScheme;
+    final SchoolLoginSession session = ShareDataWidget.of(
+      context,
+    )!.data.loginSession;
+    // ApDrawer labels a null profile as signed out. Show only the verified
+    // account and a status label until the school supplies its profile.
+    final UserInfo? header =
+        session.profile ??
+        (session.isAuthenticated
+            ? UserInfo(
+                id: session.account,
+                name: ap.userInfo,
+                department:
+                    session.progress == SchoolLoginProgress.loadingProfile
+                    ? ap.loading
+                    : ap.noData,
+              )
+            : null);
 
     return MediaQuery.removePadding(
       context: context,
       removeLeft: true,
       removeRight: true,
       child: ApDrawer(
-        userInfo: userInfo,
+        userInfo: header,
         displayPicture: PreferenceUtil.instance.getBool(
           Constants.prefDisplayPicture,
           true,
         ),
         onTapHeader: () {
-          if (userInfo != null) {
+          if (session.profile != null || session.isAuthenticated) {
             ApUtils.pushCupertinoStyle(
               context,
-              UserInfoPage(account: userInfo!.id),
+              UserInfoPage(account: session.account),
             );
-          } else if (!isLogin) {
+          } else {
             if (!isTablet) Navigator.of(context).pop();
             openLoginPage();
           }
