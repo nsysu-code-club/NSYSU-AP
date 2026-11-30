@@ -8,6 +8,7 @@ on:
     branches:
       - master
       - develop
+      - '**devops**'
     tags-ignore:
       - v*
     paths:
@@ -16,11 +17,14 @@ on:
       - 'packages/nsysu_crawler/**'
       - 'pubspec.yaml'
       - 'pubspec.lock'
+      - 'Gemfile'
+      - 'Gemfile.lock'
       - 'android/**'
       - 'ios/**'
       - 'macos/**'
       - 'linux/**'
       - 'windows/**'
+      - 'web/**'
       - 'assets/**'
       - '.fvmrc'
       - '.github/workflows/ci.yml'
@@ -34,11 +38,14 @@ on:
       - 'packages/nsysu_crawler/**'
       - 'pubspec.yaml'
       - 'pubspec.lock'
+      - 'Gemfile'
+      - 'Gemfile.lock'
       - 'android/**'
       - 'ios/**'
       - 'macos/**'
       - 'linux/**'
       - 'windows/**'
+      - 'web/**'
       - 'assets/**'
       - '.fvmrc'
       - '.github/workflows/ci.yml'
@@ -48,6 +55,7 @@ env:
   flutter_version_file: '.fvmrc'
   java_version: '21'
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  BUNDLE_FROZEN: 'true'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.head_ref || github.ref }}
@@ -71,6 +79,49 @@ jobs:
         run: flutter analyze --no-fatal-infos
       - name: Test
         run: flutter test
+      - name: Build Web
+        if: github.event_name != 'schedule'
+        run: flutter build web --release --no-pub
+
+  fastlane_android:
+    name: Check Android Fastlane
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    env:
+      BUNDLE_PATH: vendor/bundle
+      FASTLANE_SKIP_UPDATE_CHECK: '1'
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      - name: Setup Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+      - name: Install Ruby dependencies
+        run: bundle install
+      - name: Load Fastlane lanes
+        run: bundle exec fastlane lanes
+
+  fastlane_ios:
+    name: Check iOS Fastlane
+    runs-on: [self-hosted, macOS]
+    defaults:
+      run:
+        working-directory: ios
+    env:
+      BUNDLE_PATH: vendor/bundle
+      FASTLANE_SKIP_UPDATE_CHECK: '1'
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      - name: Setup Ruby
+        run: echo "/opt/homebrew/opt/ruby/bin" >> "$GITHUB_PATH"
+      - name: Install Ruby dependencies
+        run: bundle install
+      - name: Load Fastlane lanes
+        run: bundle exec fastlane lanes
 
   build_android:
     if: github.event_name != 'schedule'
@@ -105,6 +156,7 @@ jobs:
     needs: analyze_and_test
     runs-on: [self-hosted, macOS]
     env:
+      BUNDLE_GEMFILE: ${{ github.workspace }}/Gemfile
       DEVELOPER_DIR: /Applications/Xcode-27.2.0.app/Contents/Developer
     steps:
       - name: Checkout code
@@ -139,8 +191,15 @@ jobs:
       - name: Flutter Initialize
         run: flutter doctor -v
       - run: flutter pub get
+      - name: Setup Ruby
+        run: echo "/opt/homebrew/opt/ruby/bin" >> "$GITHUB_PATH"
+      - name: Install CocoaPods
+        run: |
+          bundle config set --local path vendor/bundle
+          bundle install
+          bundle exec pod --version
       - name: Build iOS
-        run: flutter build ios --release --no-codesign
+        run: bundle exec flutter build ios --release --no-codesign
 
   build_windows:
     if: github.event_name != 'schedule'
