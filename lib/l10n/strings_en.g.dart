@@ -39,7 +39,7 @@ class AppLocalizationsEn extends AppLocalizations with BaseTranslations<AppLocal
 	AppLocalizationsEn $copyWith({TranslationMetadata<AppLocale, AppLocalizations>? meta}) => AppLocalizationsEn(meta: meta ?? this.$meta);
 
 	// Translations
-	@override String get logoutCleanupFailed => 'You’re signed out, but some local data could not be cleared. Please try again.';
+	@override String get logoutCleanupFailed => 'Some local data could not be cleared during sign-out. Please try again.';
 	@override String get signingInPreview => 'Signing in. You can browse while you wait.';
 	@override String get updatingProfilePreview => 'Updating your profile. You can keep browsing.';
 	@override String get appName => 'NSYSU AP';
@@ -152,7 +152,7 @@ class _AppLocalizationsEnrollCertificateEn extends AppLocalizationsEnrollCertifi
 extension on AppLocalizationsEn {
 	dynamic _flatMapFunction(String path) {
 		return switch (path) {
-			'logoutCleanupFailed' => 'You’re signed out, but some local data could not be cleared. Please try again.',
+			'logoutCleanupFailed' => 'Some local data could not be cleared during sign-out. Please try again.',
 			'signingInPreview' => 'Signing in. You can browse while you wait.',
 			'updatingProfilePreview' => 'Updating your profile. You can keep browsing.',
 			'appName' => 'NSYSU AP',

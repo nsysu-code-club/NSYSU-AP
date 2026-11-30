@@ -103,23 +103,36 @@ class AccountCourseCache {
       ? ApCommonPlugin.clearCourseWidget()
       : ApCommonPlugin.updateCourseWidget(data);
 
-  static Future<void> logout(String account) {
-    final String? owner = account.isEmpty ? null : tag(account, '');
+  static Future<void> logout(String account) =>
+      _clearOfficial(account, clearWidget: true);
+
+  /// Retry a previous account's cleanup while another account may own the
+  /// device-wide widget.
+  static Future<void> clearOfficialForAccount(String account) =>
+      _clearOfficial(account, clearWidget: false);
+
+  static Future<void> _clearOfficial(
+    String account, {
+    required bool clearWidget,
+  }) {
+    final String? owner = account.trim().isEmpty ? null : tag(account, '');
     if (owner != null) {
       _requests.removeWhere((String key, _) => key.startsWith(owner));
     }
     return runExclusive(() async {
       try {
+        if (owner == null) return;
+        final bool ownsLegacy = LegacyCourseAdoption.hasPendingClaim(
+          PreferenceUtil.instance,
+          owner,
+        );
         await _removeKeys(
           (String key) =>
-              LegacyCourseAdoption.isObsoleteOfficial(
-                PreferenceUtil.instance,
-                key,
-              ) ||
-              (owner != null && key.startsWith('$_coursePrefix$owner')),
+              key.startsWith('$_coursePrefix$owner') ||
+              (ownsLegacy && LegacyCourseAdoption.isLegacyOfficialKey(key)),
         );
       } finally {
-        await ApCommonPlugin.clearCourseWidget();
+        if (clearWidget) await ApCommonPlugin.clearCourseWidget();
       }
     });
   }

@@ -20,14 +20,16 @@ class LegacyCourseAdoption {
   // If even the claim write fails, keep the first claimant for this process.
   static final Expando<String> _unwrittenClaim = Expando<String>();
 
-  static bool isObsoleteOfficial(PreferenceUtil prefs, String key) {
-    if (key != Constants.prefCourseData &&
-        !(key.startsWith(_official) &&
-            _semester.hasMatch(key.substring(_official.length)))) {
-      return false;
-    }
-    return _readOfficial(prefs, key) == null;
-  }
+  static bool hasPendingClaim(PreferenceUtil prefs, String owner) =>
+      _read(() => prefs.getString(_claim, '')) == owner;
+
+  static bool isLegacyOfficialKey(String key) =>
+      key == Constants.prefCourseData ||
+      (key.startsWith(_official) &&
+          _semester.hasMatch(key.substring(_official.length)));
+
+  static bool isObsoleteOfficial(PreferenceUtil prefs, String key) =>
+      isLegacyOfficialKey(key) && _readOfficial(prefs, key) == null;
 
   // ap_common decodes persisted JSON with casts. Wrong field types and invalid
   // JSON are both unreadable rows; storage exceptions must continue to surface.

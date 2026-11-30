@@ -24,7 +24,7 @@ import 'package:path_provider_platform_interface/path_provider_platform_interfac
 
 class _Preferences extends Fake implements PreferenceUtil {
   final Map<String, Object> values = <String, Object>{};
-  bool rejectCourseRemoval = false;
+  String? rejectedCourseKey;
   bool rejectSnapshotRemoval = false;
   Completer<void>? snapshotRemovalGate;
   final List<String> removals = <String>[];
@@ -49,7 +49,7 @@ class _Preferences extends Fake implements PreferenceUtil {
       await snapshotRemovalGate?.future;
       if (rejectSnapshotRemoval) throw StateError('synthetic cleanup failure');
     }
-    if (rejectCourseRemoval && key == Constants.prefCourseData) {
+    if (key == rejectedCourseKey) {
       throw StateError('synthetic timetable removal failure');
     }
     values.remove(key);
@@ -293,6 +293,45 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('forget clears a prefill immediately even if storage fails', (
+    WidgetTester tester,
+  ) async {
+    await showLogin(tester);
+    final Finder field = find.byType(TextField).last;
+    String password() => tester.widget<TextField>(field).controller!.text;
+    expect(password(), 'synthetic');
+    final Completer<void> gate = Completer<void>();
+    preferences.snapshotRemovalGate = gate;
+    preferences.rejectSnapshotRemoval = true;
+    await tester.tap(find.byType(TextCheckBox).last);
+    expect(password(), isEmpty);
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(find.text(ap.retry), findsOneWidget);
+    expect(password(), isEmpty);
+    await tester.enterText(field, 'new password');
+    preferences.rejectSnapshotRemoval = false;
+    await tester.tap(find.text(ap.retry));
+    await tester.pumpAndSettle();
+    expect(password(), 'new password');
+    expect(preferences.values, isNot(contains(Constants.prefPassword)));
+  });
+
+  testWidgets('forget preserves a password typed over a prefill', (
+    WidgetTester tester,
+  ) async {
+    await showLogin(tester);
+    final Finder field = find.byType(TextField).last;
+    await tester.enterText(field, 'typed replacement');
+    await tester.tap(find.byType(TextCheckBox).last);
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<TextField>(field).controller!.text,
+      'typed replacement',
+    );
+    expect(preferences.values, isNot(contains(Constants.prefPassword)));
+  });
+
   testWidgets(
     'a login storage error stays on the form and allows resubmitting',
     (WidgetTester tester) async {
@@ -388,14 +427,16 @@ void main() {
     expect(toasts.messages, isEmpty);
     expect(tester.takeException(), isNull);
   });
-  testWidgets('failed timetable cleanup closes the drawer and can be retried', (
-    WidgetTester tester,
-  ) async {
-    prepareSession(tester);
+
+  Future<List<String>> configureHome(WidgetTester tester) async {
     const MethodChannel widgetChannel = MethodChannel('ap_common_plugin');
+    final List<String> widgetCalls = <String>[];
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       widgetChannel,
-      (MethodCall call) async => null,
+      (MethodCall call) async {
+        widgetCalls.add(call.method);
+        return null;
+      },
     );
     addTearDown(
       () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -403,14 +444,7 @@ void main() {
         null,
       ),
     );
-    final Directory temp = Directory.systemTemp.createTempSync(
-      'logout-review-',
-    );
-    addTearDown(() => temp.deleteSync(recursive: true));
-    final _Paths paths = _Paths(temp.path);
-    final PathProviderPlatform previousPaths = PathProviderPlatform.instance;
-    PathProviderPlatform.instance = paths;
-    addTearDown(() => PathProviderPlatform.instance = previousPaths);
+
     setupFirebaseCoreMocks();
     await Firebase.initializeApp();
     FirebaseMessagingPlatform.instance = _Messaging();
@@ -435,20 +469,11 @@ void main() {
     addTearDown(
       () => AnnouncementHelper.instance.dio.interceptors.remove(announcements),
     );
-    final Future<ApiResult<GeneralResponse>?> login = session.login(
-      username: 'QA01',
-      password: 'synthetic',
-      autoLogin: false,
-      rememberPassword: false,
-    );
-    clients.single.result.complete(
-      ApiSuccess<GeneralResponse>(GeneralResponse.success()),
-    );
-    await login;
     preferences.values[Constants.prefLastChangelogVersion] = '1';
-    preferences.values[Constants.prefCourseData] = 'legacy timetable';
-    preferences.rejectCourseRemoval = true;
-    addTearDown(() => preferences.rejectCourseRemoval = false);
+    return widgetCalls;
+  }
+
+  Future<void> pumpHome(WidgetTester tester) async {
     final _AppState state = _AppState(session);
     await tester.pumpWidget(
       ListenableBuilder(
@@ -460,7 +485,7 @@ void main() {
               child: ApTheme(
                 preferences: preferences,
                 themeMode: ThemeMode.light,
-                child: MaterialApp(home: HomePage()),
+                child: MaterialApp(navigatorKey: navigator, home: HomePage()),
               ),
             ),
           ),
@@ -468,6 +493,138 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+  }
+
+  Future<void> receiveAutomatic401WhileCovered(WidgetTester tester) async {
+    prepareSession(tester);
+    preferences.values[Constants.prefAutoLogin] = true;
+    await configureHome(tester);
+    // Simulate a successful Remote Config refresh without a form URL.
+    const String host =
+        'dev.flutter.pigeon.firebase_remote_config_platform_interface.'
+        'FirebaseRemoteConfigHostApi';
+    final Map<String, Object?> replies = <String, Object?>{
+      'fetch': null,
+      'getProperties': <String, Object>{
+        'fetchTimeout': 60,
+        'minimumFetchInterval': 0,
+        'lastFetchTime': 0,
+        'lastFetchStatus': 'success',
+      },
+      'activate': true,
+      'getAll': <String, Object>{},
+    };
+    for (final MapEntry<String, Object?> reply in replies.entries) {
+      final BasicMessageChannel<Object?> channel = BasicMessageChannel<Object?>(
+        '$host.${reply.key}',
+        const StandardMessageCodec(),
+      );
+      tester.binding.defaultBinaryMessenger
+          .setMockDecodedMessageHandler<Object?>(
+            channel,
+            (_) async => <Object?>[reply.value],
+          );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger
+            .setMockDecodedMessageHandler<Object?>(channel, null),
+      );
+    }
+    await pumpHome(tester);
+    navigator.currentState!.push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => const Scaffold(body: Text('Public page')),
+      ),
+    );
+    await tester.pumpAndSettle();
+    clients.single.reject(401);
+    await tester.pumpAndSettle();
+    expect(find.text('Public page'), findsOneWidget);
+    expect(find.text(local.app.pleaseConfirmForm), findsNothing);
+    expect(launches, isEmpty);
+  }
+
+  testWidgets('a covered automatic 401 offers confirmation when home returns', (
+    WidgetTester tester,
+  ) async {
+    await receiveAutomatic401WhileCovered(tester);
+    navigator.currentState!.pop();
+    await tester.pumpAndSettle();
+    expect(find.text(local.app.pleaseConfirmForm), findsOneWidget);
+    expect(find.widgetWithText(SnackBarAction, ap.login), findsNothing);
+    final Finder button = find.widgetWithText(TextButton, ap.confirm);
+    final VoidCallback oldAction = tester.widget<TextButton>(button).onPressed!;
+    await tester.tap(button);
+    await tester.pump();
+    expect(tester.widget<TextButton>(button).onPressed, isNull);
+    await tester.pump(const Duration(seconds: 2));
+    expect(launches, <String>['https://school.invalid/?id=QA01']);
+    preferences.values[Constants.confirmFormUrl] = ' ';
+    await tester.pump();
+    await tester.tap(button);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 2));
+    final Uri fallback = Uri.parse(launches[1]);
+    expect(fallback.host, 'regweb.nsysu.edu.tw');
+    expect(fallback.queryParameters['STUID'], 'QA01');
+
+    await session.logout();
+    await tester.pumpAndSettle();
+    expect(find.text(local.app.pleaseConfirmForm), findsNothing);
+    oldAction();
+    await tester.pump(const Duration(seconds: 2));
+    expect(launches, hasLength(2));
+  });
+
+  testWidgets(
+    'home discards a covered automatic 401 after a newer sign-in attempt',
+    (WidgetTester tester) async {
+      await receiveAutomatic401WhileCovered(tester);
+      final Future<ApiResult<GeneralResponse>?> pending = session.login(
+        username: 'QA01',
+        password: 'replacement',
+        autoLogin: false,
+        rememberPassword: false,
+      );
+      clients.last.reject(400);
+      await pending;
+      navigator.currentState!.pop();
+      await tester.pumpAndSettle();
+      expect(find.text(local.app.pleaseConfirmForm), findsNothing);
+      expect(launches, isEmpty);
+    },
+  );
+  Future<void> exerciseLogout(
+    WidgetTester tester, {
+    bool switchAccounts = false,
+  }) async {
+    prepareSession(tester);
+    final Directory temp = Directory.systemTemp.createTempSync(
+      'logout-review-',
+    );
+    addTearDown(() => temp.deleteSync(recursive: true));
+    final _Paths paths = _Paths(temp.path);
+    final PathProviderPlatform previousPaths = PathProviderPlatform.instance;
+    PathProviderPlatform.instance = paths;
+    addTearDown(() => PathProviderPlatform.instance = previousPaths);
+    final List<String> widgetCalls = await configureHome(tester);
+    final Future<ApiResult<GeneralResponse>?> login = session.login(
+      username: 'QA01',
+      password: 'synthetic',
+      autoLogin: false,
+      rememberPassword: false,
+    );
+    clients.single.result.complete(
+      ApiSuccess<GeneralResponse>(GeneralResponse.success()),
+    );
+    await login;
+    final String aTag = AccountCourseCache.tag(
+      'QA01',
+      AccountCourseCache.currentSemester,
+    );
+    final String aKey = '${ApConstants.packageName}.course_data_$aTag';
+    preferences.rejectedCourseKey = aKey;
+    addTearDown(() => preferences.rejectedCourseKey = null);
+    await pumpHome(tester);
     // A settled current-semester write reaches the already-mounted home page.
     final HomePageState home = tester.state<HomePageState>(
       find.byType(HomePage),
@@ -498,11 +655,30 @@ void main() {
     await tester.pumpAndSettle();
     expect(session.isAuthenticated, isFalse);
     expect(enrollment.isCancelled, isTrue);
-    expect(preferences.removals, contains(Constants.prefCourseData));
+    expect(preferences.removals, contains(aKey));
     expect(paths.certificateLookups, 0);
     expect(find.text(ap.logout), findsNothing);
     expect(find.widgetWithText(SnackBarAction, ap.login), findsOneWidget);
 
+    Future<void> signInB({required bool succeeds}) async {
+      final Future<ApiResult<GeneralResponse>?> login = session.login(
+        username: 'QA02',
+        password: 'synthetic',
+        autoLogin: false,
+        rememberPassword: false,
+      );
+      if (succeeds) {
+        clients.last.result.complete(
+          ApiSuccess<GeneralResponse>(GeneralResponse.success()),
+        );
+      } else {
+        clients.last.reject(400);
+      }
+      await login;
+      await tester.pumpAndSettle();
+    }
+
+    if (switchAccounts) await signInB(succeeds: false);
     enrolled.complete();
     await tester.pump();
     Future<void> waitForCleanup(bool failed) async {
@@ -523,24 +699,42 @@ void main() {
     expect(paths.certificateLookups, 1);
     final Finder retry = find.widgetWithText(TextButton, ap.retry);
     final VoidCallback staleRetry = tester.widget<TextButton>(retry).onPressed!;
-    preferences.rejectCourseRemoval = false;
+    preferences.rejectedCourseKey = null;
+    if (switchAccounts) {
+      await signInB(succeeds: true);
+      await AccountCourseCache.save(
+        account: 'QA02',
+        semester: AccountCourseCache.currentSemester,
+        official: timetable,
+        displayed: timetable,
+        isCurrent: () => true,
+      );
+      await tester.pumpAndSettle();
+      expect(retry, findsOneWidget);
+    }
+    final int callsBeforeRetry = widgetCalls.length;
     await tester.tap(retry);
     await tester.pumpAndSettle();
     await waitForCleanup(false);
-    expect(preferences.values.containsKey(Constants.prefCourseData), isFalse);
-    final Future<ApiResult<GeneralResponse>?> nextLogin = session.login(
-      username: 'QA02',
-      password: 'synthetic',
-      autoLogin: false,
-      rememberPassword: false,
-    );
+    expect(preferences.values.containsKey(aKey), isFalse);
+    if (switchAccounts) {
+      expect(AccountCourseCache.loadCurrent('QA02'), timetable);
+      expect(widgetCalls.length, callsBeforeRetry);
+    } else {
+      await signInB(succeeds: true);
+    }
     staleRetry();
-    clients.last.result.complete(
-      ApiSuccess<GeneralResponse>(GeneralResponse.success()),
-    );
-    await nextLogin;
     expect(session.account, 'QA02');
     expect(session.isAuthenticated, isTrue);
     await tester.pumpWidget(const SizedBox());
-  });
+  }
+
+  testWidgets(
+    'failed timetable cleanup closes the drawer and can be retried',
+    exerciseLogout,
+  );
+  testWidgets(
+    'A cleanup remains retryable after B fails then signs in',
+    (WidgetTester tester) => exerciseLogout(tester, switchAccounts: true),
+  );
 }

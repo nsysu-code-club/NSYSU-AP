@@ -137,11 +137,7 @@ class SchoolLoginSession extends ChangeNotifier {
           if (!isCurrentAttempt(attempt)) return;
           // Keep an existing opt-in for this account while a retry is pending.
           // Replacement credentials are saved only after school verification.
-          final String savedAccount = _preferences
-              .getString(Constants.prefUsername, '')
-              .trim()
-              .toUpperCase();
-          if (!autoLogin || savedAccount != account) await _forgetSnapshot();
+          if (!autoLogin || _savedAccount != account) await _forgetSnapshot();
         });
         if (!isCurrentAttempt(attempt)) return null;
       }
@@ -162,29 +158,34 @@ class SchoolLoginSession extends ChangeNotifier {
         if (!automatic) {
           await _write(() async {
             final bool remember = rememberPassword || autoLogin;
-            final List<Future<void> Function()> updates =
-                <Future<void> Function()>[
-                  () => _preferences.setString(Constants.prefUsername, account),
-                  () => PreferenceWrites.setBool(
-                    _preferences,
-                    Constants.prefRememberPassword,
-                    remember,
-                  ),
-                  if (remember)
-                    () => _preferences.setStringSecurity(
-                      Constants.prefPassword,
-                      password,
-                    )
-                  else
-                    () => _removePreference(Constants.prefPassword),
-                  () =>
-                      _preferences.setBool(Constants.prefIsOfflineLogin, false),
-                  () => PreferenceWrites.setBool(
-                    _preferences,
-                    Constants.prefAutoLogin,
-                    autoLogin,
-                  ),
-                ];
+            final List<Future<void> Function()>
+            updates = <Future<void> Function()>[
+              // A stopped account change must never leave mixed credentials.
+              if (_savedAccount != account || !remember)
+                () => _removePreference(Constants.prefPassword),
+              () => PreferenceWrites.setString(
+                _preferences,
+                Constants.prefUsername,
+                account,
+              ),
+              () => PreferenceWrites.setBool(
+                _preferences,
+                Constants.prefRememberPassword,
+                remember,
+              ),
+              if (remember)
+                () => PreferenceWrites.setStringSecurity(
+                  _preferences,
+                  Constants.prefPassword,
+                  password,
+                ),
+              () => _preferences.setBool(Constants.prefIsOfflineLogin, false),
+              () => PreferenceWrites.setBool(
+                _preferences,
+                Constants.prefAutoLogin,
+                autoLogin,
+              ),
+            ];
             for (final Future<void> Function() update in updates) {
               if (!isCurrentAttempt(attempt)) return;
               await update();
@@ -213,6 +214,9 @@ class SchoolLoginSession extends ChangeNotifier {
       }
     }
   }
+
+  String get _savedAccount =>
+      _preferences.getString(Constants.prefUsername, '').trim().toUpperCase();
 
   Future<void> _loadProfile(
     int attempt,

@@ -33,6 +33,25 @@ class PreferenceWrites {
     }
   }
 
+  static Future<void> setStringSecurity(
+    PreferenceUtil prefs,
+    String key,
+    String value,
+  ) async {
+    if (prefs is ApPreferenceUtil) {
+      // Keep ApPreferenceUtil's encrypted format and check the native result.
+      final String encrypted = ApPreferenceUtil.encrypter
+          .encrypt(value, iv: ApPreferenceUtil.iv)
+          .base64;
+      await setString(prefs, key, encrypted);
+    } else {
+      await prefs.setStringSecurity(key, value);
+      if (prefs.getStringSecurity(key, '') != value) {
+        throw StateError('Preference write failed');
+      }
+    }
+  }
+
   static Future<void> setInt(
     PreferenceUtil prefs,
     String key,

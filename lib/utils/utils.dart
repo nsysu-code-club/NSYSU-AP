@@ -17,22 +17,24 @@ class Utils {
   }) async {
     final ModalRoute<dynamic>? route = ModalRoute.of(context);
     if (route?.isCurrent != true || !isCurrentAttempt()) return;
-    String confirmFormUrl = '';
+    String url = '';
     try {
       final FirebaseRemoteConfig remoteConfig = FirebaseRemoteConfig.instance;
       await remoteConfig.fetch();
       await remoteConfig.activate();
-      confirmFormUrl = remoteConfig.getString(Constants.confirmFormUrl);
-      PreferenceUtil.instance.getString(
-        Constants.confirmFormUrl,
-        confirmFormUrl,
-      );
-    } catch (e) {
-      confirmFormUrl = PreferenceUtil.instance.getString(
-        Constants.confirmFormUrl,
-        'https://regweb.nsysu.edu.tw/webreg/confirm_wuhan_pneumonia.asp?STUID=%s&STAT_COD=1&STATUS_COD=1&LOGINURL=https://selcrs.nsysu.edu.tw/',
-      );
+      url = remoteConfig.getString(Constants.confirmFormUrl).trim();
+    } catch (_) {
+      // Use the local form URL when Remote Config is unavailable.
     }
+    if (url.isEmpty) {
+      url = PreferenceUtil.instance
+          .getString(Constants.confirmFormUrl, '')
+          .trim();
+    }
+    final String confirmFormUrl = url.isNotEmpty
+        ? url
+        : 'https://regweb.nsysu.edu.tw/webreg/confirm_wuhan_pneumonia.asp'
+              '?STUID=%s&STAT_COD=1&STATUS_COD=1&LOGINURL=https://selcrs.nsysu.edu.tw/';
     await Future<void>.delayed(const Duration(seconds: 1));
     if (!context.mounted || route?.isCurrent != true || !isCurrentAttempt()) {
       return;

@@ -747,6 +747,35 @@ void main() {
     expect(session.authenticatedClient, isNull);
   });
 
+  test(
+    'a superseded account write cannot pair a new user with an old password',
+    () async {
+      seed();
+      preferences.savingAccount = Completer<void>();
+      preferences.releaseAccount = Completer<void>();
+      final Future<ApiResult<GeneralResponse>?> login = session.login(
+        username: 'B2',
+        password: 'other password',
+        autoLogin: true,
+        rememberPassword: true,
+      );
+      clients.single.accept();
+      await preferences.savingAccount!.future;
+      expect(session.rememberedPassword, isEmpty);
+      final Future<void> logout = session.logout();
+      preferences.releaseAccount!.complete();
+      expect(await login, isNull);
+      await logout;
+
+      session.dispose();
+      createSession();
+      expect(preferences.getString(Constants.prefUsername, ''), 'B2');
+      expect(session.rememberedPassword, isEmpty);
+      expect(preferences.passwordWrites, 0);
+      expect(await session.restore(), isNull);
+    },
+  );
+
   test('a redundant logout succeeds with an absent snapshot', () async {
     await session.logout();
     await session.logout();

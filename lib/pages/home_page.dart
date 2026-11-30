@@ -55,7 +55,12 @@ class HomePageState extends State<HomePage> {
   CourseData? courseData;
   String? _courseAccount;
   bool _courseWidgetInitialized = false;
-  ({int attempt, String account})? _failedLogout;
+  // Keep account cleanup failures across sign-ins. True while retrying.
+  final Map<String, bool> _accountCleanupRetries = <String, bool>{};
+  int? _failedDeviceCleanupAttempt;
+
+  int? _confirmationAttempt;
+  bool _openingConfirmation = false;
 
   bool isStudyExpanded = false;
   bool isSchoolNavigationExpanded = false;
@@ -136,7 +141,7 @@ class HomePageState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) {
-    final Widget home = HomePageScaffold(
+    final Widget scaffold = HomePageScaffold(
       key: _homeKey,
       isLogin: isLogin,
       state: state,
@@ -188,15 +193,19 @@ class HomePageState extends State<HomePage> {
         NavigationDestination(icon: Icon(ApIcon.assignment), label: ap.score),
       ],
     );
+    final Widget home = _withConfirmationAction(scaffold);
     final SchoolLoginSession session = ShareDataWidget.of(
       context,
     )!.data.loginSession;
-    final ({int attempt, String account})? failed = _failedLogout;
-    if (failed == null ||
-        session.loginAttempt != failed.attempt ||
-        session.account.isNotEmpty) {
-      return home;
-    }
+    final String? pendingAccount = _accountCleanupRetries.keys
+        .where((String account) => account != session.account)
+        .firstOrNull;
+    final int? deviceAttempt =
+        session.account.isEmpty &&
+            _failedDeviceCleanupAttempt == session.loginAttempt
+        ? _failedDeviceCleanupAttempt
+        : null;
+    if (pendingAccount == null && deviceAttempt == null) return home;
     return Column(
       children: <Widget>[
         Expanded(child: home),
@@ -206,8 +215,12 @@ class HomePageState extends State<HomePage> {
             content: Text(app.logoutCleanupFailed),
             actions: <Widget>[
               TextButton(
-                onPressed: () =>
-                    _logout(failed.account, retryAttempt: failed.attempt),
+                onPressed:
+                    _accountCleanupRetries[pendingAccount] == true &&
+                        deviceAttempt == null
+                    ? null
+                    : () =>
+                          _retryCleanup(session, pendingAccount, deviceAttempt),
                 child: Text(ap.retry),
               ),
             ],
@@ -259,11 +272,65 @@ class HomePageState extends State<HomePage> {
     }
   }
 
+  Widget _withConfirmationAction(Widget home) {
+    final int? attempt = _confirmationAttempt;
+    final SchoolLoginSession session = ShareDataWidget.of(
+      context,
+    )!.data.loginSession;
+    if (attempt == null ||
+        !session.isCurrentAttempt(attempt) ||
+        ModalRoute.isCurrentOf(context) != true) {
+      return home;
+    }
+    return Column(
+      children: <Widget>[
+        Expanded(child: home),
+        SafeArea(
+          top: false,
+          child: MaterialBanner(
+            content: Text(app.pleaseConfirmForm),
+            actions: <Widget>[
+              TextButton(
+                onPressed: _openingConfirmation
+                    ? null
+                    : () async {
+                        if (!mounted ||
+                            _openingConfirmation ||
+                            !session.isCurrentAttempt(attempt)) {
+                          return;
+                        }
+                        setState(() => _openingConfirmation = true);
+                        try {
+                          await Utils.openConfirmForm(
+                            context,
+                            username: session.account,
+                            isCurrentAttempt: () =>
+                                session.isCurrentAttempt(attempt),
+                          );
+                        } finally {
+                          if (mounted) {
+                            setState(() => _openingConfirmation = false);
+                          }
+                        }
+                      },
+                child: Text(ap.confirm),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
   Future<void> _checkLoginState() async {
     if (!mounted) return;
+    final SchoolLoginSession session = ShareDataWidget.of(
+      context,
+    )!.data.loginSession;
+    final int? confirmation = _confirmationAttempt;
     if (isLogin ||
-        ShareDataWidget.of(context)!.data.loginSession.progress !=
-            SchoolLoginProgress.idle) {
+        session.progress != SchoolLoginProgress.idle ||
+        (confirmation != null && session.isCurrentAttempt(confirmation))) {
       _homeKey.currentState!.hideSnackBar();
     } else {
       _homeKey.currentState!.showSnackBar(
@@ -283,31 +350,21 @@ class HomePageState extends State<HomePage> {
     );
     final int attempt = session.loginAttempt;
     final ApiResult<GeneralResponse>? result = await login;
-    if (!mounted ||
-        route?.isCurrent != true ||
-        !session.isCurrentAttempt(attempt)) {
+    if (!mounted || !session.isCurrentAttempt(attempt)) return;
+    if (result case ApiError<GeneralResponse>(
+      response: GeneralResponse(statusCode: 401),
+    )) {
+      _homeKey.currentState?.hideSnackBar();
+      setState(() => _confirmationAttempt = attempt);
       return;
     }
+    if (route?.isCurrent != true) return;
     switch (result) {
       case ApiSuccess<GeneralResponse>():
         _homeKey.currentState!.hideSnackBar();
       case ApiError<GeneralResponse>(:final GeneralResponse response):
         if (response.statusCode == 400) {
           _homeKey.currentState!.showBasicHint(text: ap.loginFail);
-        } else if (response.statusCode == 401) {
-          final String account = session.account;
-          _homeKey.currentState!.showSnackBar(
-            text: app.pleaseConfirmForm,
-            actionText: ap.confirm,
-            onSnackBarTapped: () {
-              if (!mounted) return;
-              Utils.openConfirmForm(
-                context,
-                isCurrentAttempt: () => session.isCurrentAttempt(attempt),
-                username: account,
-              );
-            },
-          );
         } else {
           _homeKey.currentState!.showBasicHint(text: ap.unknownError);
         }
@@ -512,61 +569,108 @@ class HomePageState extends State<HomePage> {
     );
   }
 
-  Future<void> _logout(String account, {int? retryAttempt}) async {
+  Future<void> _logout(String account) async {
     final SchoolLoginSession session = ShareDataWidget.of(
       context,
     )!.data.loginSession;
-    if (retryAttempt != null &&
-        (_failedLogout?.attempt != retryAttempt ||
-            session.loginAttempt != retryAttempt ||
-            session.account.isNotEmpty)) {
-      return;
-    }
     final String username = account.isNotEmpty
         ? account
         : PreferenceUtil.instance.getString(Constants.prefUsername, '').trim();
-    // Stop active pages and queue each independent cleanup before yielding.
-    // Native cookies and certificate files must wait for outstanding writes.
     final Future<void> enrollmentStopped =
         EnrollmentCertificateSession.cancelAll();
-    final Future<List<void>> cleanup = Future.wait<void>(<Future<void>>[
-      Future<void>.sync(session.logout),
-      enrollmentStopped,
-      RegistrationCookieStore.clear(
-        // The aggregate below reports cancellation errors. Still clean
-        // cookies after all enrollment pages have finished stopping.
-        beforeClear: () => enrollmentStopped.catchError((Object _) {}),
-      ),
-      if (username.isNotEmpty)
-        enrollmentStopped.whenComplete(
-          () => EnrollCertificateCache(username: username).clear(),
-        ),
-      AccountCourseCache.logout(username),
-      Future<void>.sync(() => GraduationHelper.instance.logout()),
-      Future<void>.sync(() => TuitionHelper.instance.logout()),
-    ]);
-    final int attempt = session.loginAttempt;
+    final Future<void> device = _clearDeviceLogin(session, enrollmentStopped);
+    final Future<void> owner = _clearAccountData(username, enrollmentStopped);
     setState(() {
-      _failedLogout = null;
+      _accountCleanupRetries.remove(username);
+      _failedDeviceCleanupAttempt = null;
       courseData = null;
       content = null;
     });
-    if (retryAttempt == null) {
-      if (!isTablet) Navigator.of(context).pop();
-      _checkLoginState();
-    }
+    if (!isTablet) Navigator.of(context).pop();
+    _checkLoginState();
+    await Future.wait<void>(<Future<void>>[device, owner]);
+  }
+
+  Future<void> _clearDeviceLogin(
+    SchoolLoginSession session,
+    Future<void> enrollmentStopped,
+  ) async {
+    final Future<void> signedOut = Future<void>.sync(session.logout);
+    final int attempt = session.loginAttempt;
     try {
-      await cleanup;
+      await Future.wait<void>(<Future<void>>[
+        signedOut,
+        enrollmentStopped,
+        RegistrationCookieStore.clear(
+          beforeClear: () => enrollmentStopped.catchError((Object _) {}),
+        ),
+        AccountCourseCache.showCurrentWidget(
+          null,
+          isCurrent: () =>
+              session.loginAttempt == attempt && session.account.isEmpty,
+        ),
+        Future<void>.sync(() => GraduationHelper.instance.logout()),
+        Future<void>.sync(() => TuitionHelper.instance.logout()),
+      ]);
     } catch (error) {
-      debugPrint(
-        'Could not clear all account data on logout: ${error.runtimeType}',
-      );
+      debugPrint('Device logout cleanup failed: ${error.runtimeType}');
       if (mounted &&
           session.loginAttempt == attempt &&
           session.account.isEmpty) {
-        setState(() => _failedLogout = (attempt: attempt, account: username));
+        setState(() => _failedDeviceCleanupAttempt = attempt);
       }
     }
+  }
+
+  Future<void> _clearAccountData(
+    String account,
+    Future<void> enrollmentStopped,
+  ) async {
+    if (account.isEmpty) return;
+    try {
+      await Future.wait<void>(<Future<void>>[
+        AccountCourseCache.clearOfficialForAccount(account),
+        enrollmentStopped.whenComplete(
+          () => EnrollCertificateCache(username: account).clear(),
+        ),
+      ]);
+      if (mounted && _accountCleanupRetries.containsKey(account)) {
+        setState(() => _accountCleanupRetries.remove(account));
+      }
+    } catch (error) {
+      debugPrint('Account logout cleanup failed: ${error.runtimeType}');
+      if (mounted) setState(() => _accountCleanupRetries[account] = false);
+    }
+  }
+
+  Future<void> _retryCleanup(
+    SchoolLoginSession session,
+    String? account,
+    int? deviceAttempt,
+  ) async {
+    final bool retryOwner =
+        account != null &&
+        account != session.account &&
+        _accountCleanupRetries[account] == false;
+    final bool retryDevice =
+        deviceAttempt != null &&
+        session.account.isEmpty &&
+        deviceAttempt == session.loginAttempt &&
+        deviceAttempt == _failedDeviceCleanupAttempt;
+    if (!retryOwner && !retryDevice) return;
+    setState(() {
+      if (retryOwner) _accountCleanupRetries[account] = true;
+      if (retryDevice) _failedDeviceCleanupAttempt = null;
+    });
+    // Old account files can be removed while a different user is signed in.
+    // Only the original signed-out attempt may retry device-wide operations.
+    final Future<void> stopped = retryDevice
+        ? EnrollmentCertificateSession.cancelAll()
+        : Future<void>.value();
+    await Future.wait<void>(<Future<void>>[
+      if (retryDevice) _clearDeviceLogin(session, stopped),
+      if (retryOwner) _clearAccountData(account, stopped),
+    ]);
   }
 
   Widget _buildStudySection() {

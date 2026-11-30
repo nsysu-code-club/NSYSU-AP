@@ -41,8 +41,8 @@ class AppLocalizations with BaseTranslations<AppLocale, AppLocalizations> {
 
 	// Translations
 
-	/// zh-Hant-TW: '已登出，但部分本機資料未能清除。請重試。'
-	String get logoutCleanupFailed => '已登出，但部分本機資料未能清除。請重試。';
+	/// zh-Hant-TW: '登出時未能清除部分本機資料。請重試。'
+	String get logoutCleanupFailed => '登出時未能清除部分本機資料。請重試。';
 
 	/// zh-Hant-TW: '正在登入校務系統，可先預覽'
 	String get signingInPreview => '正在登入校務系統，可先預覽';
@@ -340,7 +340,7 @@ class AppLocalizationsEnrollCertificateZhHantTw {
 extension on AppLocalizations {
 	dynamic _flatMapFunction(String path) {
 		return switch (path) {
-			'logoutCleanupFailed' => '已登出，但部分本機資料未能清除。請重試。',
+			'logoutCleanupFailed' => '登出時未能清除部分本機資料。請重試。',
 			'signingInPreview' => '正在登入校務系統，可先預覽',
 			'updatingProfilePreview' => '正在更新個人資料，可繼續瀏覽',
 			'appName' => '中山校務通',

@@ -275,26 +275,38 @@ void main() {
   );
 
   test(
-    'owner is recorded before moving data and can resume after logout',
+    'logout purges official sources reserved by an incomplete claim',
     () async {
       final String own = AccountCourseCache.tag('A', '1151');
       final String destination = 'ap_common.course_data_$own';
       course.save('1151');
+      course.save('1142');
+      prefs.values[Constants.prefCourseData] = course.toRawJson();
+      CustomCourseData(courses: course.courses).save('1151');
+      const CourseNotifyData(lastId: 8).save('1151');
+      await save('B', '1151');
       prefs.writes.clear();
       prefs.ignoredWrite = destination;
       await expectLater(AccountCourseCache.adoptLegacy('A'), throwsStateError);
       expect(prefs.writes, hasLength(2));
       expect(prefs.writes.last, destination);
       expect(prefs.values[prefs.writes.first], AccountCourseCache.tag('A', ''));
+      await AccountCourseCache.clearOfficialForAccount('C');
       expect(CourseData.load('1151'), course);
       await AccountCourseCache.logout('A');
+      expect(CourseData.load('1151'), isNull);
+      expect(CourseData.load('1142'), isNull);
+      expect(prefs.getKeys(), isNot(contains(Constants.prefCourseData)));
+      expect(AccountCourseCache.loadCurrent('B'), course);
+      expect(CustomCourseData.load('1151').courses, course.courses);
+      expect(CourseNotifyData.load('1151').lastId, 8);
       await AccountCourseCache.adoptLegacy('B');
-      expect(AccountCourseCache.loadCurrent('B'), isNull);
-      expect(CourseData.load('1151'), course);
+      expect(CustomCourseData.load('1151').courses, course.courses);
       prefs.ignoredWrite = null;
       await AccountCourseCache.adoptLegacy('A');
-      expect(CourseData.load(own), course);
-      expect(CourseData.load('1151'), isNull);
+      expect(CourseData.load(own), isNull);
+      expect(CustomCourseData.load(own).courses, course.courses);
+      expect(CourseNotifyData.load(own).lastId, 8);
     },
   );
 
@@ -326,6 +338,8 @@ void main() {
       prefs.ignoredWrite = 'nsysu.legacy_course_claim_v1';
       await expectLater(AccountCourseCache.adoptLegacy('A'), throwsStateError);
       expect(AccountCourseCache.loadCurrent('A'), isNull);
+      expect(CourseData.load('1151'), course);
+      await AccountCourseCache.logout('A');
       expect(CourseData.load('1151'), course);
       prefs.ignoredWrite = null;
       await AccountCourseCache.adoptLegacy('B');
@@ -410,6 +424,31 @@ void main() {
       expect(AccountCourseCache.loadCurrent('B'), course);
     },
   );
+
+  test('retry for A preserves the active B widget and its refresh', () async {
+    final String own = AccountCourseCache.tag('A', '1151');
+    await save('A', '1151');
+    prefs.failedRemoval = 'ap_common.course_data_$own';
+    await expectLater(AccountCourseCache.logout('A'), throwsStateError);
+    final bool Function() bRefresh = AccountCourseCache.beginRefresh(
+      'B',
+      '1151',
+    );
+    await save('B', '1151', isCurrent: bRefresh);
+    final List<String> before = List<String>.of(widgetCalls);
+    prefs.failedRemoval = null;
+    final bool Function() oldRefresh = AccountCourseCache.beginRefresh(
+      'A',
+      '1151',
+    );
+    await AccountCourseCache.clearOfficialForAccount('A');
+    expect(oldRefresh(), isFalse);
+    expect(AccountCourseCache.loadCurrent('A'), isNull);
+    expect(AccountCourseCache.loadCurrent('B'), course);
+    expect(bRefresh(), isTrue);
+    expect(widgetCalls, before);
+    expect(widgetCalls.last, 'updateCourseWidget');
+  });
 
   test(
     'logout drains a pending widget write and rejects the stale result',

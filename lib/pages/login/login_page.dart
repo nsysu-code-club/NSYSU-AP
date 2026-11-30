@@ -26,6 +26,7 @@ class LoginPageState extends State<LoginPage> {
   bool isAutoLogin = false;
   bool _submitting = false;
   bool _savingPreference = false;
+  bool _passwordWasPrefilled = false;
   late final SchoolLoginSession _session;
 
   bool get _controlsLocked =>
@@ -92,6 +93,7 @@ class LoginPageState extends State<LoginPage> {
           textInputAction: TextInputAction.send,
           controller: _password,
           focusNode: passwordFocusNode,
+          onChanged: (_) => _passwordWasPrefilled = false,
           onSubmitted: (String text) {
             passwordFocusNode.unfocus();
             _login();
@@ -194,6 +196,11 @@ class LoginPageState extends State<LoginPage> {
     Future<void>? inFlight,
   }) async {
     if (_submitting || _savingPreference) return;
+    if (change == SchoolLoginPreferenceChange.disableRememberPassword &&
+        _passwordWasPrefilled) {
+      _password.clear();
+      _passwordWasPrefilled = false;
+    }
     setState(() => _savingPreference = true);
     try {
       await (inFlight ??
@@ -238,6 +245,7 @@ class LoginPageState extends State<LoginPage> {
     setState(() {
       _username.text = username;
       _password.text = password;
+      _passwordWasPrefilled = password.isNotEmpty;
     });
   }
 

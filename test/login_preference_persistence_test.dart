@@ -4,6 +4,16 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nsysu_ap/config/constants.dart';
 import 'package:nsysu_ap/utils/school_login_session.dart';
+import 'package:nsysu_crawler/nsysu_crawler.dart';
+
+class _School extends Fake implements SelcrsHelper {
+  @override
+  Future<ApiResult<GeneralResponse>> login({
+    required String username,
+    required String password,
+    int errorCount = 0,
+  }) async => ApiSuccess<GeneralResponse>(GeneralResponse.success());
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -16,16 +26,19 @@ void main() {
   late Map<String, Object> disk;
   late SchoolLoginSession session;
   final Set<String> refused = <String>{};
+  String? refusedMethod;
   late bool sawOptimisticChange;
 
-  SchoolLoginSession newSession() => SchoolLoginSession(
-    preferences,
-    adoptLegacyCourses: (_) async {},
-    newClient: () => fail('Unexpected school request after revocation'),
-  );
+  SchoolLoginSession newSession({SelcrsHelper Function()? newClient}) =>
+      SchoolLoginSession(
+        preferences,
+        adoptLegacyCourses: (_) async {},
+        newClient: newClient ?? () => fail('Unexpected school request'),
+      );
 
   setUp(() async {
     refused.clear();
+    refusedMethod = null;
     sawOptimisticChange = false;
     disk = <String, Object>{
       Constants.prefAutoLogin: true,
@@ -43,17 +56,21 @@ void main() {
       final Map<Object?, Object?> args =
           call.arguments as Map<Object?, Object?>;
       final String key = (args['key']! as String).substring('flutter.'.length);
+      final bool reject =
+          refused.contains(key) &&
+          (refusedMethod == null || refusedMethod == call.method);
       switch (call.method) {
+        case 'setString':
         case 'setBool':
-          final bool value = args['value']! as bool;
-          if (refused.contains(key)) {
-            sawOptimisticChange = preferences.getBool(key, !value) == value;
+          final Object value = args['value']!;
+          if (reject) {
+            sawOptimisticChange = ApPreferenceUtil.prefs!.get(key) == value;
             return false;
           }
           disk[key] = value;
           return true;
         case 'remove':
-          if (refused.contains(key)) {
+          if (reject) {
             sawOptimisticChange = !preferences.getKeys().contains(key);
             return false;
           }
@@ -163,4 +180,44 @@ void main() {
     expect(disk.containsKey(Constants.prefPassword), isFalse);
     expect(session.pendingPreferenceChange, isNull);
   });
+
+  for (final (String method, String key, String savedAccount, String password)
+      in <(String, String, String, String)>[
+        ('remove', Constants.prefPassword, 'TEST', 'test password'),
+        ('setString', Constants.prefUsername, 'TEST', ''),
+        ('setBool', Constants.prefRememberPassword, 'NEXT', ''),
+        ('setString', Constants.prefPassword, 'NEXT', ''),
+      ]) {
+    test('account switch survives a rejected $method of $key', () async {
+      session.dispose();
+      session = newSession(newClient: _School.new);
+      Future<ApiResult<GeneralResponse>?> switchAccount() => session.login(
+        username: 'NEXT',
+        password: 'next password',
+        rememberPassword: true,
+        autoLogin: true,
+      );
+
+      refused.add(key);
+      refusedMethod = method;
+      await expectLater(switchAccount(), throwsStateError);
+      expect(sawOptimisticChange, isTrue);
+      expect(session.isAuthenticated, isFalse);
+      expect(preferences.getString(Constants.prefUsername, ''), savedAccount);
+      expect(session.rememberedPassword, password);
+      await ApPreferenceUtil.prefs!.reload();
+      final SchoolLoginSession restarted = newSession();
+      addTearDown(restarted.dispose);
+      expect(preferences.getString(Constants.prefUsername, ''), savedAccount);
+      expect(restarted.rememberedPassword, password);
+      expect(await restarted.restore(), isNull);
+
+      refused.clear();
+      expect(await switchAccount(), isA<ApiSuccess<GeneralResponse>>());
+      await ApPreferenceUtil.prefs!.reload();
+      expect(preferences.getString(Constants.prefUsername, ''), 'NEXT');
+      expect(restarted.rememberedPassword, 'next password');
+      expect(preferences.getBool(Constants.prefAutoLogin, false), isTrue);
+    });
+  }
 }

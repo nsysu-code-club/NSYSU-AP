@@ -1,5 +1,5 @@
 {
-  "logoutCleanupFailed": "ログアウトしましたが、一部の端末内データを削除できませんでした。もう一度お試しください。",
+  "logoutCleanupFailed": "ログアウト時に一部の端末内データを削除できませんでした。もう一度お試しください。",
   "signingInPreview": "ログイン中です。先に閲覧できます。",
   "updatingProfilePreview": "個人情報を更新中です。そのまま閲覧できます。",
   "appName": "NSYSU AP",
