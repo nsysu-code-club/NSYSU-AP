@@ -94,6 +94,9 @@ class HomePageState extends State<HomePage> {
       }
     });
     FirebaseMessagingUtils.instance.init(
+      onTokenChanged: (String? token) {
+        AnnouncementHelper.instance.fcmToken = token;
+      },
       onClick: (RemoteMessage message) {
         if (kDebugMode) {
           print(message.data);
@@ -119,7 +122,7 @@ class HomePageState extends State<HomePage> {
         IconButton(
           icon: const Icon(Icons.post_add),
           tooltip: ap.announcementReviewSystem,
-          onPressed: () async {
+          onPressed: () {
             AnnouncementHelper.instance.organization = 'nsysu';
             AnnouncementHelper.instance.appleBundleId = 'com.nsysu.ap';
             ApUtils.pushCupertinoStyle(
@@ -128,20 +131,6 @@ class HomePageState extends State<HomePage> {
                 organizationDomain: '@g-mail.nsysu.edu.tw',
               ),
             );
-            if (FirebaseMessagingUtils.isSupported) {
-              try {
-                final FirebaseMessaging messaging = FirebaseMessaging.instance;
-                final NotificationSettings settings = await messaging
-                    .getNotificationSettings();
-                if (settings.authorizationStatus ==
-                        AuthorizationStatus.authorized ||
-                    settings.authorizationStatus ==
-                        AuthorizationStatus.provisional) {
-                  final String? token = await messaging.getToken();
-                  AnnouncementHelper.instance.fcmToken = token;
-                }
-              } catch (_) {}
-            }
           },
         ),
       ],
