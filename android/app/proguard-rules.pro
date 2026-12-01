@@ -11,6 +11,9 @@
 # Gson uses generic type information stored in a class file when working with fields. Proguard
 # removes such information by default, so configure it to keep all of it.
 -keepattributes Signature
+# Scheduled notifications recover their payload types from anonymous TypeToken subclasses.
+-keep,allowobfuscation,allowoptimization class com.google.gson.reflect.TypeToken
+-keep,allowobfuscation,allowoptimization class * extends com.google.gson.reflect.TypeToken
 
 # For using GSON @Expose annotation
 -keepattributes *Annotation*
