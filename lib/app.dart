@@ -18,6 +18,7 @@ import 'package:nsysu_ap/pages/study/course_page.dart';
 import 'package:nsysu_ap/pages/study/score_page.dart';
 import 'package:nsysu_ap/utils/app_locale_controller.dart';
 import 'package:nsysu_ap/utils/app_localizations.dart';
+import 'package:nsysu_ap/utils/app_platform_routes.dart';
 import 'package:nsysu_ap/widgets/locale_initialization_gate.dart';
 import 'package:nsysu_ap/widgets/share_data_widget.dart';
 import 'package:nsysu_crawler/nsysu_crawler.dart';
@@ -30,6 +31,17 @@ class MyApp extends StatefulWidget {
 }
 
 class MyAppState extends State<MyApp> with WidgetsBindingObserver {
+  final AppPlatformRoutes _platformRoutes =
+      AppPlatformRoutes(<String, WidgetBuilder>{
+        Navigator.defaultRouteName: (BuildContext context) => HomePage(),
+        HomePage.routerName: (BuildContext context) => HomePage(),
+        CoursePage.routerName: (BuildContext context) => CoursePage(),
+        ScorePage.routerName: (BuildContext context) => ScorePage(),
+        GraduationReportPage.routerName: (BuildContext context) =>
+            const GraduationReportPage(),
+        SettingPage.routerName: (BuildContext context) => SettingPage(),
+      });
+
   FirebaseAnalytics? _analytics;
   late final AppLocaleController _localeController;
   late Future<void> _localeInitialization;
@@ -77,6 +89,7 @@ class MyAppState extends State<MyApp> with WidgetsBindingObserver {
     }
     _localeInitialization = _initializeLocale();
     (AnalyticsUtil.instance as FirebaseAnalyticsUtils).logThemeEvent(themeMode);
+    WidgetsBinding.instance.addObserver(_platformRoutes);
     WidgetsBinding.instance.addObserver(this);
     Future<void>.microtask(() {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
@@ -136,6 +149,7 @@ class MyAppState extends State<MyApp> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(_platformRoutes);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -181,16 +195,9 @@ class MyAppState extends State<MyApp> with WidgetsBindingObserver {
             return MaterialApp(
               onGenerateTitle: (BuildContext context) => context.app.appName,
               debugShowCheckedModeBanner: false,
-              routes: <String, WidgetBuilder>{
-                Navigator.defaultRouteName: (BuildContext context) =>
-                    HomePage(),
-                HomePage.routerName: (BuildContext context) => HomePage(),
-                CoursePage.routerName: (BuildContext context) => CoursePage(),
-                ScorePage.routerName: (BuildContext context) => ScorePage(),
-                GraduationReportPage.routerName: (BuildContext context) =>
-                    const GraduationReportPage(),
-                SettingPage.routerName: (BuildContext context) => SettingPage(),
-              },
+              navigatorKey: _platformRoutes.navigatorKey,
+              routes: _platformRoutes.routes,
+              onGenerateInitialRoutes: _platformRoutes.initialRoutes,
               theme: ApTheme.light(seedColor),
               darkTheme: ApTheme.dark(seedColor),
               themeMode: themeMode,

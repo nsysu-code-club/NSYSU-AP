@@ -34,7 +34,8 @@ class LocaleInitializationGate extends StatelessWidget {
           theme: theme,
           darkTheme: darkTheme,
           themeMode: themeMode,
-          home: Scaffold(
+          // The localized app owns the Navigator and handles launch links.
+          builder: (_, _) => Scaffold(
             body: Center(
               child: snapshot.connectionState == ConnectionState.done
                   ? TextButton.icon(
