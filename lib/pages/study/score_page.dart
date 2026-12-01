@@ -61,6 +61,9 @@ class ScorePageState extends State<ScorePage> {
         _getSemesterScore();
       },
       middleTitle: ap.credits,
+      customStateHint: state == ScoreState.custom
+          ? ap.tokenExpiredContent
+          : null,
       customHint: hasPreScore ? app.hasPreScoreHint : null,
       onRefresh: () {
         _getSemesterScore();
@@ -106,8 +109,8 @@ class ScorePageState extends State<ScorePage> {
         _getSemesterScore();
       case ApiFailure<ScoreSemesterData>():
         setState(() => state = ScoreState.error);
-      case ApiError<ScoreSemesterData>():
-        setState(() => state = ScoreState.error);
+      case ApiError<ScoreSemesterData>(:final GeneralResponse response):
+        _showScoreError(response);
     }
   }
 
@@ -140,9 +143,17 @@ class ScorePageState extends State<ScorePage> {
       case ApiFailure<ScoreData>():
         _pickerController.markSemesterHasData(current);
         setState(() => state = ScoreState.error);
-      case ApiError<ScoreData>():
+      case ApiError<ScoreData>(:final GeneralResponse response):
         _pickerController.markSemesterHasData(current);
-        setState(() => state = ScoreState.error);
+        _showScoreError(response);
     }
+  }
+
+  void _showScoreError(GeneralResponse response) {
+    setState(
+      () => state = response.statusCode == 401
+          ? ScoreState.custom
+          : ScoreState.error,
+    );
   }
 }

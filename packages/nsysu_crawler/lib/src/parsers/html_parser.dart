@@ -105,8 +105,10 @@ CourseData parseCourseData(
 }
 
 /// Parse score semester data HTML into [ScoreSemesterData].
-ScoreSemesterData parseScoreSemesterData(String html) {
-  final dom.Document document = parse(html, encoding: 'BIG-5');
+ScoreSemesterData parseScoreSemesterData(String html) =>
+    parseScoreSemesterDocument(parse(html));
+
+ScoreSemesterData parseScoreSemesterDocument(dom.Document document) {
   final List<dom.Element> selectDoc = document.getElementsByTagName('select');
   final ScoreSemesterData data = ScoreSemesterData(
     semesters: <SemesterOptions>[],
@@ -118,7 +120,7 @@ ScoreSemesterData parseScoreSemesterData(String html) {
       data.years.add(
         SemesterOptions(
           text: options[i].text,
-          value: options[i].attributes['value']!,
+          value: options[i].attributes['value'] ?? options[i].text.trim(),
         ),
       );
       if (options[i].attributes['selected'] != null) {
@@ -130,7 +132,7 @@ ScoreSemesterData parseScoreSemesterData(String html) {
       data.semesters.add(
         SemesterOptions(
           text: options[i].text,
-          value: options[i].attributes['value']!,
+          value: options[i].attributes['value'] ?? options[i].text.trim(),
         ),
       );
       if (options[i].attributes['selected'] != null) {
@@ -159,29 +161,56 @@ class ParsedScoreResult {
 
 /// Parse score data HTML into [ParsedScoreResult]. Pure: does not perform
 /// the pre-score lookup.
-ParsedScoreResult parseScoreData(String html) {
-  final dom.Document document = parse(html, encoding: 'BIG-5');
+ParsedScoreResult parseScoreData(String html) =>
+    parseScoreDocument(parse(html));
+
+ParsedScoreResult parseScoreDocument(dom.Document document) {
   final List<Score> list = <Score>[];
-  Detail detail = Detail();
+  Detail detail = const Detail();
   final List<String?> missingCourseNumbers = <String?>[];
   final List<dom.Element> tableDoc = document.getElementsByTagName('tbody');
-  if (tableDoc.length >= 2) {
+  if ((tableDoc.isEmpty ||
+          !tableDoc.first
+              .getElementsByTagName('tr')
+              .any(
+                (dom.Element row) =>
+                    row.getElementsByTagName('font').length == 6,
+              )) &&
+      !RegExp(
+        '查無|無成績|尚無|no (?:data|records|grades|scores)',
+        caseSensitive: false,
+      ).hasMatch(document.body?.text ?? '')) {
+    throw const FormatException('Missing score table');
+  }
+  if (tableDoc.isNotEmpty) {
     if (tableDoc.length == 3) {
       final List<dom.Element> fontDoc = tableDoc[1].getElementsByTagName(
         'font',
       );
-      double percentage =
-          double.parse(fontDoc[4].text.split('：')[1]) /
-          double.parse(fontDoc[5].text.split('：')[1]);
-      percentage = 1.0 - percentage;
-      percentage *= 100;
+      String? field(int index) {
+        if (index >= fontDoc.length) return null;
+        final String text = fontDoc[index].text;
+        final int colon = text.indexOf(RegExp('[:：]'));
+        return colon < 0 ? null : text.substring(colon + 1).trim();
+      }
+
+      double? number(int index) {
+        final double? value = double.tryParse(field(index) ?? '');
+        return value != null && value.isFinite ? value : null;
+      }
+
+      final double? rank = number(4);
+      final double? size = number(5);
+      final bool hasRank =
+          rank != null && size != null && rank > 0 && rank <= size;
       detail = Detail(
-        creditTaken: double.parse(fontDoc[0].text.split('：')[1]),
-        creditEarned: double.parse(fontDoc[1].text.split('：')[1]),
-        average: double.parse(fontDoc[2].text.split('：')[1]),
-        classRank:
-            '${fontDoc[4].text.split('：')[1]}/${fontDoc[5].text.split('：')[1]}',
-        classPercentage: double.parse(percentage.toStringAsFixed(2)),
+        creditTaken: number(0),
+        creditEarned: number(1),
+        average: number(2),
+        classRank: hasRank ? '${field(4)}/${field(5)}' : null,
+        classPercentage: hasRank
+            ? double.parse(((1 - rank / size) * 100).toStringAsFixed(2))
+            : null,
       );
     }
     final List<dom.Element> trDoc = tableDoc[0].getElementsByTagName('tr');
@@ -189,14 +218,15 @@ ParsedScoreResult parseScoreData(String html) {
       final List<dom.Element> fontDoc = trDoc[i].getElementsByTagName('font');
       if (fontDoc.length != 6) continue;
       if (i != 0) {
+        final String courseNumber = fontDoc[2].text.trim();
         final Score score = Score(
-          courseNumber: fontDoc[2].text.substring(
-            1,
-            fontDoc[2].text.length - 1,
-          ),
+          courseNumber:
+              courseNumber.startsWith('(') && courseNumber.endsWith(')')
+              ? courseNumber.substring(1, courseNumber.length - 1)
+              : courseNumber,
           title: fontDoc[3].text,
           middleScore: '',
-          finalScore: fontDoc[5].text,
+          finalScore: fontDoc[5].text.trim(),
           units: fontDoc[4].text,
           hours: '',
           required: '',

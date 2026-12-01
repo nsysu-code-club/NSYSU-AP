@@ -125,7 +125,10 @@ class SelcrsHelper {
           'INTYPE': '1',
         },
       );
-      final String text = const Utf8Decoder().convert(scoreResponse.data!);
+      final String text = decodeSelcrsHtml(
+        scoreResponse.data,
+        scoreResponse.headers.value(Headers.contentTypeHeader),
+      );
       if (text.contains('學生身分確認')) {
         if (errorCount < 5) {
           await cookieJar.delete(
@@ -151,6 +154,8 @@ class SelcrsHelper {
       } else {
         _dumpError('score', text);
       }
+    } on FormatException {
+      return ApiError<GeneralResponse>(GeneralResponse.unknownError());
     } on DioException catch (e) {
       if (e.type == DioExceptionType.badResponse &&
           e.response!.statusCode == 302) {
@@ -175,7 +180,10 @@ class SelcrsHelper {
           'SPassword': base64md5Password,
         },
       );
-      final String text = const Utf8Decoder().convert(courseResponse.data!);
+      final String text = decodeSelcrsHtml(
+        courseResponse.data,
+        courseResponse.headers.value(Headers.contentTypeHeader),
+      );
       if (text.contains('學號碼密碼不符')) {
         return const ApiError<GeneralResponse>(
           GeneralResponse(statusCode: 400, message: 'course error'),
@@ -188,6 +196,8 @@ class SelcrsHelper {
         _dumpError('course', text);
         return ApiError<GeneralResponse>(GeneralResponse.unknownError());
       }
+    } on FormatException {
+      return ApiError<GeneralResponse>(GeneralResponse.unknownError());
     } on DioException catch (e) {
       if (e.type == DioExceptionType.badResponse &&
           e.response!.statusCode == 302) {
@@ -331,34 +341,121 @@ class SelcrsHelper {
     }
   }
 
+  bool _isScoreAuthUri(Uri base, String? target) {
+    if (target == null) return false;
+    final Uri? parsed = Uri.tryParse(target);
+    if (parsed == null) return false;
+    final Uri uri = base.resolveUri(parsed);
+    return uri.host == base.host &&
+        const <String>{
+          '/scoreqry/sco_query_login.asp',
+          '/scoreqry/sco_query_logout.asp',
+          '/scoreqry/sco_query_loginchk.asp',
+        }.contains(uri.path.toLowerCase());
+  }
+
+  dom.Document? _scoreDocument(Uri base, Response<Object?> response) {
+    final bool redirect = response.statusCode == 302;
+    if (_isScoreAuthUri(base, response.realUri.toString()) ||
+        (redirect &&
+            _isScoreAuthUri(base, response.headers.value('location')))) {
+      return null;
+    }
+    final Object bytes = response.data ?? const <int>[];
+    if (bytes is! List<int>) {
+      throw const FormatException('Missing score response bytes');
+    }
+    final String html = decodeSelcrsHtml(
+      bytes,
+      response.headers.value(Headers.contentTypeHeader),
+    );
+    final dom.Document document = parse(html);
+    if (html.contains(scoreTimeoutText) ||
+        html.contains('請重新登入') ||
+        RegExp(
+          'please (?:log ?in|sign in) again|session (?:has )?expired',
+          caseSensitive: false,
+        ).hasMatch(document.body?.text ?? '')) {
+      return null;
+    }
+    for (final dom.Element form in document.querySelectorAll('form')) {
+      if (_isScoreAuthUri(base, form.attributes['action']) &&
+          form.querySelector('input[type="password"]') != null) {
+        return null;
+      }
+    }
+    // IIS puts the logout link in its 302 body. The final 200 logout page
+    // offers a close-window action alongside a link back to the login page.
+    if (redirect ||
+        document.querySelector('a[href="javascript:window.close()"]') != null) {
+      for (final dom.Element link in document.querySelectorAll('a[href]')) {
+        if (_isScoreAuthUri(base, link.attributes['href'])) return null;
+      }
+    }
+    if (redirect) {
+      throw DioException.badResponse(
+        statusCode: 302,
+        requestOptions: response.requestOptions,
+        response: response,
+      );
+    }
+    return document;
+  }
+
+  Future<dom.Document> _readScorePage(
+    String url, {
+    Map<String, String?>? data,
+  }) async {
+    final Uri base = Uri.parse(url);
+    for (int attempt = 0; ; attempt++) {
+      late final Response<dynamic> response;
+      try {
+        response = await dio.post<Uint8List>(
+          url,
+          options: _scoreOption,
+          data: data,
+        );
+      } on DioException catch (e) {
+        if (e.type != DioExceptionType.badResponse ||
+            e.response?.statusCode != 302) {
+          rethrow;
+        }
+        response = e.response!;
+      }
+      final dom.Document? document = _scoreDocument(base, response);
+      if (document != null) return document;
+      if (attempt > 0 || username.isEmpty || password.isEmpty) {
+        throw const _ScoreSessionExpired();
+      }
+      final ApiResult<GeneralResponse> result = await login(
+        username: username,
+        password: password,
+      );
+      if (result is ApiFailure<GeneralResponse>) throw result.exception;
+      if (result is! ApiSuccess<GeneralResponse>) {
+        throw const _ScoreSessionExpired();
+      }
+    }
+  }
+
   Future<ApiResult<ScoreSemesterData>> getScoreSemesterData() async {
     final String url =
         '$selcrsUrl/scoreqry/sco_query.asp?ACTION=702&KIND=2&LANGS=$language';
     try {
-      final Response<Uint8List> response = await dio.post(
-        url,
-        options: _scoreOption,
+      final ScoreSemesterData data = parseScoreSemesterDocument(
+        await _readScorePage(url),
       );
-      final String text = const Utf8Decoder().convert(response.data!);
-      return ApiSuccess<ScoreSemesterData>(parseScoreSemesterData(text));
-    } on DioException catch (e) {
-      if (e.type == DioExceptionType.badResponse &&
-          e.response!.statusCode == 302) {
-        final String text = const Utf8Decoder().convert(
-          e.response!.data as Uint8List,
-        );
-        if (text.contains(scoreTimeoutText) && canReLogin) {
-          await reLogin();
-          return getScoreSemesterData();
-        }
-        if (!canReLogin) {
-          _dumpError('getScoreSemesterData', text);
-          return ApiError<ScoreSemesterData>(GeneralResponse.unknownError());
-        }
-        reLoginCount = 0;
+      if (data.years.isEmpty || data.semesters.isEmpty) {
+        throw const FormatException('Missing score semester options');
       }
+      return ApiSuccess<ScoreSemesterData>(data);
+    } on _ScoreSessionExpired {
+      return const ApiError<ScoreSemesterData>(_ScoreSessionExpired.response);
+    } on DioException catch (e) {
       return ApiFailure<ScoreSemesterData>(e);
-    } on Exception catch (_) {
+    } on FormatException {
+      return ApiError<ScoreSemesterData>(GeneralResponse.unknownError());
+    } on Exception {
       if (kCrawlerDebugMode) rethrow;
       return ApiError<ScoreSemesterData>(GeneralResponse.unknownError());
     }
@@ -372,14 +469,12 @@ class SelcrsHelper {
     final String url =
         '$selcrsUrl/scoreqry/sco_query.asp?ACTION=804&KIND=2&LANGS=$language';
     try {
-      final Response<Uint8List> response = await dio.post(
+      final dom.Document document = await _readScorePage(
         url,
-        options: _scoreOption,
         data: <String, String?>{'SYEAR': year, 'SEM': semester},
       );
-      final String text = const Utf8Decoder().convert(response.data!);
       final int startTime = DateTime.now().millisecondsSinceEpoch;
-      final ParsedScoreResult parsed = parseScoreData(text);
+      final ParsedScoreResult parsed = parseScoreDocument(document);
       final List<Score> list = <Score>[...parsed.scores];
       if (searchPreScore) {
         for (int i = 0; i < list.length; i++) {
@@ -388,7 +483,9 @@ class SelcrsHelper {
             final PreScore? preScore = await getPreScoreData(
               score.courseNumber,
             );
-            if (preScore != null) {
+            if (preScore != null &&
+                preScore.grades.isNotEmpty &&
+                preScore.grades != '--') {
               list[i] = score.copyWith(
                 finalScore: preScore.grades,
                 isPreScore: true,
@@ -410,28 +507,13 @@ class SelcrsHelper {
         scoreType: resolveScoreType(list),
       );
       return ApiSuccess<ScoreData>(scoreData);
+    } on _ScoreSessionExpired {
+      return const ApiError<ScoreData>(_ScoreSessionExpired.response);
     } on DioException catch (e) {
-      if (e.type == DioExceptionType.badResponse &&
-          e.response!.statusCode == 302) {
-        final String text = const Utf8Decoder().convert(
-          e.response!.data as Uint8List,
-        );
-        if (text.contains(scoreTimeoutText) && canReLogin) {
-          await reLogin();
-          return getScoreData(
-            year: year,
-            semester: semester,
-            searchPreScore: searchPreScore,
-          );
-        }
-        if (!canReLogin) {
-          _dumpError('getScoreData', text);
-          return ApiError<ScoreData>(GeneralResponse.unknownError());
-        }
-        reLoginCount = 0;
-      }
       return ApiFailure<ScoreData>(e);
-    } on Exception catch (_) {
+    } on FormatException {
+      return ApiError<ScoreData>(GeneralResponse.unknownError());
+    } on Exception {
       if (kCrawlerDebugMode) rethrow;
       return ApiError<ScoreData>(GeneralResponse.unknownError());
     }
@@ -440,13 +522,10 @@ class SelcrsHelper {
   Future<PreScore?> getPreScoreData(String? courseNumber) async {
     final String url =
         '$selcrsUrl/scoreqry/sco_query.asp?ACTION=814&KIND=1&LANGS=$language';
-    final Response<Uint8List> response = await dio.post(
+    final dom.Document document = await _readScorePage(
       url,
-      options: _scoreOption,
       data: <String, String?>{'CRSNO': courseNumber},
     );
-    final String text = const Utf8Decoder().convert(response.data!);
-    final dom.Document document = parse(text, encoding: 'BIG-5');
     PreScore? detail;
     final List<dom.Element> tableDoc = document.getElementsByTagName('table');
     if (tableDoc.isNotEmpty) {
@@ -454,12 +533,12 @@ class SelcrsHelper {
         final List<dom.Element> trDoc = tableDoc[i].getElementsByTagName('tr');
         if (trDoc.length >= 2) {
           final List<dom.Element> tdDoc = trDoc[1].getElementsByTagName('td');
-          if (tdDoc.length >= 6) {
+          if (tdDoc.length >= 7) {
             detail = PreScore(
               item: tdDoc[2].text,
               percentage: tdDoc[3].text,
               originalGrades: tdDoc[4].text,
-              grades: tdDoc[5].text,
+              grades: tdDoc[5].text.trim(),
               remark: tdDoc[6].text,
             );
           }
@@ -530,4 +609,13 @@ class SelcrsHelper {
     reLoginCount = 0;
     crashReporter.setCustomKey('crawler_error_$feature', text);
   }
+}
+
+class _ScoreSessionExpired implements Exception {
+  const _ScoreSessionExpired();
+
+  static const GeneralResponse response = GeneralResponse(
+    statusCode: 401,
+    message: 'Score session expired',
+  );
 }
