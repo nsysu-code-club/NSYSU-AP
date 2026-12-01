@@ -10,6 +10,17 @@ import 'package:sprintf/sprintf.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 class Utils {
+  static Future<VersionInfo> getUpdateVersion(
+    FirebaseRemoteConfig config,
+  ) async {
+    try {
+      await config.fetchAndActivate();
+    } on FirebaseException {
+      // An offline launch can still use the last activated update target.
+    }
+    return config.versionInfo;
+  }
+
   static Future<void> openConfirmForm(
     BuildContext context, {
     required bool mounted,

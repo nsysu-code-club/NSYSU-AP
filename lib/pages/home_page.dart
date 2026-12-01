@@ -295,19 +295,17 @@ class HomePageState extends State<HomePage> {
       }
     }
     if (!Constants.isInDebugMode) {
-      final FirebaseRemoteConfig remoteConfig = FirebaseRemoteConfig.instance;
-      await remoteConfig.fetch();
-      await remoteConfig.activate();
-      final VersionInfo versionInfo = remoteConfig.versionInfo;
+      final VersionInfo versionInfo = await Utils.getUpdateVersion(
+        FirebaseRemoteConfig.instance,
+      );
       //ignore: use_build_context_synchronously
       if (!mounted) return;
       DialogUtils.showNewVersionContent(
         context: context,
-        iOSAppId: '146752219',
-        defaultUrl: 'https://www.facebook.com/NKUST.ITC/',
+        iOSAppId: '1467522198',
+        defaultUrl:
+            'https://github.com/nsysu-code-club/NSYSU-AP/releases/latest',
         githubRepositoryName: 'nsysu-code-club/NSYSU-AP',
-        windowsPath:
-            'https://github.com/NKUST-ITC/nsysu-code-club/NSYSU-AP/releases/download/%s/nsysu_ap_windows.zip',
         appName: app.appName,
         versionInfo: versionInfo,
       );

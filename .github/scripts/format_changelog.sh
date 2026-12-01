@@ -69,6 +69,15 @@ if [ -z "$CHANGELOG_ENTRY" ]; then
   }')
 fi
 
+# Published changelog strings must stay readable by 1.4.x clients.
+# Normalize them to the line arrays consumed by the store formatters below.
+CHANGELOG_ENTRY=$(jq -c '
+  def lines: if type == "string"
+    then split("\n") | map(sub("^[*•-] "; ""))
+    else . end;
+  .["en-US"] |= lines | .["zh-TW"] |= lines
+' <<< "$CHANGELOG_ENTRY")
+
 case "$TARGET" in
   android)
     for locale in "en-US" "zh-TW"; do
