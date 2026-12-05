@@ -41,6 +41,15 @@ class AppLocalizations with BaseTranslations<AppLocale, AppLocalizations> {
 
 	// Translations
 
+	/// zh-Hant-TW: '登出時未能清除部分本機資料。請重試。'
+	String get logoutCleanupFailed => '登出時未能清除部分本機資料。請重試。';
+
+	/// zh-Hant-TW: '正在登入校務系統，可先預覽'
+	String get signingInPreview => '正在登入校務系統，可先預覽';
+
+	/// zh-Hant-TW: '正在更新個人資料，可繼續瀏覽'
+	String get updatingProfilePreview => '正在更新個人資料，可繼續瀏覽';
+
 	/// zh-Hant-TW: '中山校務通'
 	String get appName => '中山校務通';
 
@@ -331,6 +340,9 @@ class AppLocalizationsEnrollCertificateZhHantTw {
 extension on AppLocalizations {
 	dynamic _flatMapFunction(String path) {
 		return switch (path) {
+			'logoutCleanupFailed' => '登出時未能清除部分本機資料。請重試。',
+			'signingInPreview' => '正在登入校務系統，可先預覽',
+			'updatingProfilePreview' => '正在更新個人資料，可繼續瀏覽',
 			'appName' => '中山校務通',
 			'updateNoteContent' => '* 修正部分裝置桌面小工具無法顯示',
 			'aboutOpenSourceContent' => 'https://github.com/nsysu-code-club/NSYSU-AP\n\nThis project is licensed under the terms of the MIT license:\nThe MIT License (MIT)\n\nCopyright © 2024 NSYSU Code Club\n\nThis project is Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.',

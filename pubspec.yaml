@@ -48,6 +48,9 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
 
+  firebase_core_platform_interface: ^6.0.3
+  firebase_messaging_platform_interface: ^4.7.8
+  path_provider_platform_interface: ^2.1.2
   lint: ^2.1.2
   build_runner: ^2.1.5
   json_serializable: ^6.0.1

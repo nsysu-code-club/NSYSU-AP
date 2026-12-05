@@ -20,6 +20,7 @@ class Constants {
   static const String prefLastChangelogVersion = 'pref_last_changelog_version';
   static const String prefRememberPassword = 'pref_remember_password';
   static const String prefAutoLogin = 'pref_auto_login';
+  static const String prefAutoLoginProfile = 'pref_auto_login_profile_v1';
   static const String prefUsername = 'pref_username';
   static const String prefPassword = 'pref_password';
 

@@ -35,6 +35,23 @@ class SelcrsHelper {
     initCookiesJar();
   }
 
+  /// Replace the school session before switching users or logging out. Requests
+  /// from the retired client cannot change the replacement's credentials.
+  factory SelcrsHelper.startSession() {
+    final SelcrsHelper previous = instance;
+    previous._retired = true;
+    previous.dio.close(force: true);
+    previous.username = '';
+    previous.password = '';
+    previous.isLogin = false;
+    return _instance = SelcrsHelper()
+      ..crashReporter = previous.crashReporter
+      ..analyticsLogger = previous.analyticsLogger
+      ..languageProvider = previous.languageProvider;
+  }
+
+  bool _retired = false;
+
   Dio dio = Dio(
     BaseOptions(
       responseType: ResponseType.bytes,
@@ -113,6 +130,9 @@ class SelcrsHelper {
     required String password,
     int errorCount = 0,
   }) async {
+    if (_retired) {
+      return ApiError<GeneralResponse>(GeneralResponse.unknownError());
+    }
     final String base64md5Password = base64md5(password);
     dio.options.contentType = Headers.formUrlEncodedContentType;
     try {
@@ -191,6 +211,9 @@ class SelcrsHelper {
     } on DioException catch (e) {
       if (e.type == DioExceptionType.badResponse &&
           e.response!.statusCode == 302) {
+        if (_retired) {
+          return ApiError<GeneralResponse>(GeneralResponse.unknownError());
+        }
         this.username = username;
         this.password = password;
         isLogin = true;
@@ -228,21 +251,36 @@ class SelcrsHelper {
   * 400: 帳號密碼錯誤
   * */
   Future<ApiResult<UserInfo>> getUserInfo() async {
+    const int maxReLogins = 5;
     try {
-      final Response<Uint8List> response = await dio.get<Uint8List>(
-        '$selcrsUrl/menu4/tools/changedat.asp',
-      );
-      final String text = const Utf8Decoder().convert(response.data!);
-      if (text.contains(courseTimeoutText) && canReLogin) {
-        await reLogin();
-        return await getUserInfo();
+      for (int reLogins = 0; ; reLogins++) {
+        final Response<Uint8List> response = await dio.get<Uint8List>(
+          '$selcrsUrl/menu4/tools/changedat.asp',
+        );
+        final String text = const Utf8Decoder().convert(response.data!);
+        if (!text.contains(courseTimeoutText)) {
+          return ApiSuccess<UserInfo>(parseUserInfo(text));
+        }
+        if (reLogins == maxReLogins) {
+          crashReporter.setCustomKey(
+            'crawler_error_getUserInfo',
+            'reauthentication limit reached',
+          );
+          return ApiError<UserInfo>(GeneralResponse.unknownError());
+        }
+        final ApiResult<GeneralResponse> authentication = await login(
+          username: username,
+          password: password,
+        );
+        switch (authentication) {
+          case ApiSuccess<GeneralResponse>():
+            continue;
+          case ApiError<GeneralResponse>(:final GeneralResponse response):
+            return ApiError<UserInfo>(response);
+          case ApiFailure<GeneralResponse>(:final DioException exception):
+            return ApiFailure<UserInfo>(exception);
+        }
       }
-      if (!canReLogin) {
-        _dumpError('getUserInfo', text);
-        return ApiError<UserInfo>(GeneralResponse.unknownError());
-      }
-      reLoginCount = 0;
-      return ApiSuccess<UserInfo>(parseUserInfo(text));
     } on DioException catch (e) {
       return ApiFailure<UserInfo>(e);
     } on Exception {

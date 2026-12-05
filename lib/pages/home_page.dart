@@ -1,11 +1,11 @@
 import 'package:ap_common/ap_common.dart';
 import 'package:ap_common_firebase/ap_common_firebase.dart';
-import 'package:ap_common_plugin/ap_common_plugin.dart';
 import 'package:desktop_webview_window/desktop_webview_window.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:nsysu_ap/app.dart';
 import 'package:nsysu_ap/config/constants.dart';
 import 'package:nsysu_ap/pages/bus/bus_list_page.dart';
 import 'package:nsysu_ap/pages/graduation_report_page.dart';
@@ -18,10 +18,12 @@ import 'package:nsysu_ap/pages/study/score_page.dart';
 import 'package:nsysu_ap/pages/tuition_and_fees_page.dart';
 import 'package:nsysu_ap/pages/user_info_page.dart';
 import 'package:nsysu_ap/resources/image_assets.dart';
+import 'package:nsysu_ap/utils/account_course_cache.dart';
 import 'package:nsysu_ap/utils/app_localizations.dart';
 import 'package:nsysu_ap/utils/enroll_certificate/enroll_certificate_cache.dart';
 import 'package:nsysu_ap/utils/enroll_certificate/enrollment_certificate_session.dart';
 import 'package:nsysu_ap/utils/enroll_certificate/registration_cookie_store.dart';
+import 'package:nsysu_ap/utils/school_login_session.dart';
 import 'package:nsysu_ap/utils/utils.dart';
 import 'package:nsysu_ap/widgets/share_data_widget.dart';
 import 'package:nsysu_crawler/nsysu_crawler.dart';
@@ -51,6 +53,14 @@ class HomePageState extends State<HomePage> {
   List<Announcement> announcements = <Announcement>[];
 
   CourseData? courseData;
+  String? _courseAccount;
+  bool _courseWidgetInitialized = false;
+  // Keep account cleanup failures across sign-ins. True while retrying.
+  final Map<String, bool> _accountCleanupRetries = <String, bool>{};
+  int? _failedDeviceCleanupAttempt;
+
+  int? _confirmationAttempt;
+  bool _openingConfirmation = false;
 
   bool isStudyExpanded = false;
   bool isSchoolNavigationExpanded = false;
@@ -67,6 +77,7 @@ class HomePageState extends State<HomePage> {
   @override
   void initState() {
     super.initState();
+    AccountCourseCache.changes.addListener(_loadCourseData);
     AnalyticsUtil.instance.setCurrentScreen('HomePage', 'home_page.dart');
     Future<void>.microtask(() async {
       SystemChrome.setSystemUIOverlayStyle(
@@ -77,7 +88,6 @@ class HomePageState extends State<HomePage> {
       );
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
       _getAllAnnouncement();
-      _loadCourseData();
       if (PreferenceUtil.instance.getBool(Constants.prefAutoLogin, false)) {
         _login();
       } else {
@@ -104,12 +114,34 @@ class HomePageState extends State<HomePage> {
 
   @override
   void dispose() {
+    AccountCourseCache.changes.removeListener(_loadCourseData);
     super.dispose();
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final MyAppState appState = ShareDataWidget.of(context)!.data;
+    final String? account = appState.isLogin
+        ? appState.loginSession.account
+        : null;
+    if (_courseWidgetInitialized && account == _courseAccount) return;
+    _courseWidgetInitialized = true;
+    _courseAccount = account;
+    courseData = account == null
+        ? null
+        : AccountCourseCache.loadCurrent(account);
+    AccountCourseCache.showCurrentWidget(
+      courseData,
+      isCurrent: () =>
+          mounted &&
+          (appState.isLogin ? appState.loginSession.account : null) == account,
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return HomePageScaffold(
+    final Widget scaffold = HomePageScaffold(
       key: _homeKey,
       isLogin: isLogin,
       state: state,
@@ -161,6 +193,41 @@ class HomePageState extends State<HomePage> {
         NavigationDestination(icon: Icon(ApIcon.assignment), label: ap.score),
       ],
     );
+    final Widget home = _withConfirmationAction(scaffold);
+    final SchoolLoginSession session = ShareDataWidget.of(
+      context,
+    )!.data.loginSession;
+    final String? pendingAccount = _accountCleanupRetries.keys
+        .where((String account) => account != session.account)
+        .firstOrNull;
+    final int? deviceAttempt =
+        session.account.isEmpty &&
+            _failedDeviceCleanupAttempt == session.loginAttempt
+        ? _failedDeviceCleanupAttempt
+        : null;
+    if (pendingAccount == null && deviceAttempt == null) return home;
+    return Column(
+      children: <Widget>[
+        Expanded(child: home),
+        SafeArea(
+          top: false,
+          child: MaterialBanner(
+            content: Text(app.logoutCleanupFailed),
+            actions: <Widget>[
+              TextButton(
+                onPressed:
+                    _accountCleanupRetries[pendingAccount] == true &&
+                        deviceAttempt == null
+                    ? null
+                    : () =>
+                          _retryCleanup(session, pendingAccount, deviceAttempt),
+                child: Text(ap.retry),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
   }
 
   Future<void> onTabTapped(int index) async {
@@ -205,56 +272,108 @@ class HomePageState extends State<HomePage> {
     }
   }
 
+  Widget _withConfirmationAction(Widget home) {
+    final int? attempt = _confirmationAttempt;
+    final SchoolLoginSession session = ShareDataWidget.of(
+      context,
+    )!.data.loginSession;
+    if (attempt == null ||
+        !session.isCurrentAttempt(attempt) ||
+        ModalRoute.isCurrentOf(context) != true) {
+      return home;
+    }
+    return Column(
+      children: <Widget>[
+        Expanded(child: home),
+        SafeArea(
+          top: false,
+          child: MaterialBanner(
+            content: Text(app.pleaseConfirmForm),
+            actions: <Widget>[
+              TextButton(
+                onPressed: _openingConfirmation
+                    ? null
+                    : () async {
+                        if (!mounted ||
+                            _openingConfirmation ||
+                            !session.isCurrentAttempt(attempt)) {
+                          return;
+                        }
+                        setState(() => _openingConfirmation = true);
+                        try {
+                          await Utils.openConfirmForm(
+                            context,
+                            username: session.account,
+                            isCurrentAttempt: () =>
+                                session.isCurrentAttempt(attempt),
+                          );
+                        } finally {
+                          if (mounted) {
+                            setState(() => _openingConfirmation = false);
+                          }
+                        }
+                      },
+                child: Text(ap.confirm),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
   Future<void> _checkLoginState() async {
     if (!mounted) return;
-    if (isLogin) {
+    final SchoolLoginSession session = ShareDataWidget.of(
+      context,
+    )!.data.loginSession;
+    final int? confirmation = _confirmationAttempt;
+    if (isLogin ||
+        session.progress != SchoolLoginProgress.idle ||
+        (confirmation != null && session.isCurrentAttempt(confirmation))) {
       _homeKey.currentState!.hideSnackBar();
     } else {
-      _homeKey.currentState!
-          .showSnackBar(
-            text: ap.notLogin,
-            actionText: ap.login,
-            onSnackBarTapped: openLoginPage,
-          )
-          ?.closed
-          .then((SnackBarClosedReason reason) {
-            _checkLoginState();
-          });
+      _homeKey.currentState!.showSnackBar(
+        text: ap.notLogin,
+        actionText: ap.login,
+        onSnackBarTapped: openLoginPage,
+      );
     }
   }
 
   Future<void> _login() async {
-    final String username = PreferenceUtil.instance
-        .getString(Constants.prefUsername, '')
-        .toUpperCase();
-    final String password = PreferenceUtil.instance.getStringSecurity(
-      Constants.prefPassword,
-      '',
+    final MyAppState appState = ShareDataWidget.of(context)!.data;
+    final SchoolLoginSession session = appState.loginSession;
+    final ModalRoute<dynamic>? route = ModalRoute.of(context);
+    final Future<ApiResult<GeneralResponse>?> login = session.restore(
+      loadProfile: appState.getUserInfo,
     );
-    final ApiResult<GeneralResponse> result = await SelcrsHelper.instance.login(
-      username: username,
-      password: password,
-    );
-    if (!mounted) return;
+    final int attempt = session.loginAttempt;
+    final ApiResult<GeneralResponse>? result = await login;
+    if (!mounted || !session.isCurrentAttempt(attempt)) return;
+    if (result case ApiError<GeneralResponse>(
+      response: GeneralResponse(statusCode: 401),
+    )) {
+      _homeKey.currentState?.hideSnackBar();
+      setState(() => _confirmationAttempt = attempt);
+      return;
+    }
+    if (route?.isCurrent != true) return;
     switch (result) {
       case ApiSuccess<GeneralResponse>():
-        _homeKey.currentState!.showBasicHint(text: ap.loginSuccess);
-        setState(() {
-          ShareDataWidget.of(context)!.data.isLogin = true;
-        });
-        ShareDataWidget.of(context)!.data.getUserInfo();
-        _loadCourseData();
+        _homeKey.currentState!.hideSnackBar();
       case ApiError<GeneralResponse>(:final GeneralResponse response):
         if (response.statusCode == 400) {
           _homeKey.currentState!.showBasicHint(text: ap.loginFail);
-        } else if (response.statusCode == 401) {
-          UiUtil.instance.showToast(context, app.pleaseConfirmForm);
-          Utils.openConfirmForm(context, mounted: mounted, username: username);
         } else {
           _homeKey.currentState!.showBasicHint(text: ap.unknownError);
         }
       case ApiFailure<GeneralResponse>(:final DioException exception):
-        _homeKey.currentState!.showBasicHint(text: exception.i18nMessage!);
+        _homeKey.currentState!.showBasicHint(
+          text: exception.i18nMessage ?? ap.unknownError,
+        );
+      case null:
+        break;
     }
   }
 
@@ -315,6 +434,7 @@ class HomePageState extends State<HomePage> {
   }
 
   Future<void> openLoginPage() async {
+    _homeKey.currentState!.hideSnackBar();
     final bool? result = await Navigator.of(
       context,
     ).push(MaterialPageRoute<bool>(builder: (_) => LoginPage()));
@@ -323,8 +443,6 @@ class HomePageState extends State<HomePage> {
         _getAllAnnouncement();
       }
       if (!mounted) return;
-      ShareDataWidget.of(context)!.data.isLogin = true;
-      ShareDataWidget.of(context)!.data.getUserInfo();
       _homeKey.currentState!.hideSnackBar();
     } else {
       _checkLoginState();
@@ -333,25 +451,40 @@ class HomePageState extends State<HomePage> {
 
   Widget _buildDrawer() {
     final ColorScheme colorScheme = Theme.of(context).colorScheme;
+    final SchoolLoginSession session = ShareDataWidget.of(
+      context,
+    )!.data.loginSession;
+    // ApDrawer labels a null profile as signed out. Show only the verified
+    // account and a status label until the school supplies its profile.
+    final UserInfo? header =
+        session.profile ??
+        (session.isAuthenticated
+            ? UserInfo(
+                id: session.account,
+                name: ap.userInfo,
+                department:
+                    session.progress == SchoolLoginProgress.loadingProfile
+                    ? ap.loading
+                    : ap.noData,
+              )
+            : null);
 
     return MediaQuery.removePadding(
       context: context,
       removeLeft: true,
       removeRight: true,
       child: ApDrawer(
-        userInfo: userInfo,
+        userInfo: header,
         displayPicture: PreferenceUtil.instance.getBool(
           Constants.prefDisplayPicture,
           true,
         ),
         onTapHeader: () {
-          if (isLogin) {
-            if (userInfo != null) {
-              ApUtils.pushCupertinoStyle(
-                context,
-                UserInfoPage(userInfo: userInfo!),
-              );
-            }
+          if (session.profile != null || session.isAuthenticated) {
+            ApUtils.pushCupertinoStyle(
+              context,
+              UserInfoPage(account: session.account),
+            );
           } else {
             if (!isTablet) Navigator.of(context).pop();
             openLoginPage();
@@ -416,51 +549,19 @@ class HomePageState extends State<HomePage> {
             title: ap.settings,
             onTap: () => _openPage(SettingPage()),
           ),
-          if (isLogin) ...<Widget>[
+          if (!isLogin && userInfo != null)
+            DrawerMenuItem(
+              icon: Icons.login,
+              title: ap.login,
+              onTap: openLoginPage,
+            ),
+          if (isLogin || userInfo != null) ...<Widget>[
             const DrawerDivider(),
             DrawerMenuItem(
               icon: ApIcon.powerSettingsNew,
               title: ap.logout,
               iconColor: colorScheme.error,
-              onTap: () async {
-                final String activeUsername = SelcrsHelper.instance.username
-                    .trim();
-                final String username = activeUsername.isNotEmpty
-                    ? activeUsername
-                    : PreferenceUtil.instance
-                          .getString(Constants.prefUsername, '')
-                          .trim();
-                // Revoke active pages before the first await, then drain any
-                // write already in progress before removing account data.
-                final Future<void> enrollmentStopped =
-                    EnrollmentCertificateSession.cancelAll();
-                final Future<void> cookiesCleared =
-                    RegistrationCookieStore.clear(
-                      beforeClear: () => enrollmentStopped,
-                    );
-                SelcrsHelper.instance.logout();
-                GraduationHelper.instance.logout();
-                TuitionHelper.instance.logout();
-                setState(() {
-                  ShareDataWidget.of(context)!.data.isLogin = false;
-                  ShareDataWidget.of(context)!.data.userInfo = null;
-                  courseData = null;
-                  content = null;
-                });
-                await PreferenceUtil.instance.setBool(
-                  Constants.prefAutoLogin,
-                  false,
-                );
-                await enrollmentStopped;
-                await cookiesCleared;
-                await _clearEnrollmentCertificateCache(username);
-                await ApCommonPlugin.clearCourseWidget();
-                if (!mounted) return;
-                if (!isTablet) {
-                  Navigator.of(context).pop();
-                }
-                _checkLoginState();
-              },
+              onTap: () => _logout(session.account),
             ),
           ],
         ],
@@ -468,17 +569,108 @@ class HomePageState extends State<HomePage> {
     );
   }
 
-  Future<void> _clearEnrollmentCertificateCache(String username) async {
-    if (username.isEmpty) return;
+  Future<void> _logout(String account) async {
+    final SchoolLoginSession session = ShareDataWidget.of(
+      context,
+    )!.data.loginSession;
+    final String username = account.isNotEmpty
+        ? account
+        : PreferenceUtil.instance.getString(Constants.prefUsername, '').trim();
+    final Future<void> enrollmentStopped =
+        EnrollmentCertificateSession.cancelAll();
+    final Future<void> device = _clearDeviceLogin(session, enrollmentStopped);
+    final Future<void> owner = _clearAccountData(username, enrollmentStopped);
+    setState(() {
+      _accountCleanupRetries.remove(username);
+      _failedDeviceCleanupAttempt = null;
+      courseData = null;
+      content = null;
+    });
+    if (!isTablet) Navigator.of(context).pop();
+    _checkLoginState();
+    await Future.wait<void>(<Future<void>>[device, owner]);
+  }
 
+  Future<void> _clearDeviceLogin(
+    SchoolLoginSession session,
+    Future<void> enrollmentStopped,
+  ) async {
+    final Future<void> signedOut = Future<void>.sync(session.logout);
+    final int attempt = session.loginAttempt;
     try {
-      await EnrollCertificateCache(username: username).clear();
-    } on Exception catch (error) {
-      debugPrint(
-        'Failed to clear enrollment certificate cache during logout: '
-        '${error.runtimeType}',
-      );
+      await Future.wait<void>(<Future<void>>[
+        signedOut,
+        enrollmentStopped,
+        RegistrationCookieStore.clear(
+          beforeClear: () => enrollmentStopped.catchError((Object _) {}),
+        ),
+        AccountCourseCache.showCurrentWidget(
+          null,
+          isCurrent: () =>
+              session.loginAttempt == attempt && session.account.isEmpty,
+        ),
+        Future<void>.sync(() => GraduationHelper.instance.logout()),
+        Future<void>.sync(() => TuitionHelper.instance.logout()),
+      ]);
+    } catch (error) {
+      debugPrint('Device logout cleanup failed: ${error.runtimeType}');
+      if (mounted &&
+          session.loginAttempt == attempt &&
+          session.account.isEmpty) {
+        setState(() => _failedDeviceCleanupAttempt = attempt);
+      }
     }
+  }
+
+  Future<void> _clearAccountData(
+    String account,
+    Future<void> enrollmentStopped,
+  ) async {
+    if (account.isEmpty) return;
+    try {
+      await Future.wait<void>(<Future<void>>[
+        AccountCourseCache.clearOfficialForAccount(account),
+        enrollmentStopped.whenComplete(
+          () => EnrollCertificateCache(username: account).clear(),
+        ),
+      ]);
+      if (mounted && _accountCleanupRetries.containsKey(account)) {
+        setState(() => _accountCleanupRetries.remove(account));
+      }
+    } catch (error) {
+      debugPrint('Account logout cleanup failed: ${error.runtimeType}');
+      if (mounted) setState(() => _accountCleanupRetries[account] = false);
+    }
+  }
+
+  Future<void> _retryCleanup(
+    SchoolLoginSession session,
+    String? account,
+    int? deviceAttempt,
+  ) async {
+    final bool retryOwner =
+        account != null &&
+        account != session.account &&
+        _accountCleanupRetries[account] == false;
+    final bool retryDevice =
+        deviceAttempt != null &&
+        session.account.isEmpty &&
+        deviceAttempt == session.loginAttempt &&
+        deviceAttempt == _failedDeviceCleanupAttempt;
+    if (!retryOwner && !retryDevice) return;
+    setState(() {
+      if (retryOwner) _accountCleanupRetries[account] = true;
+      if (retryDevice) _failedDeviceCleanupAttempt = null;
+    });
+    // Old account files can be removed while a different user is signed in.
+    // Only the original signed-out attempt may retry device-wide operations.
+    final Future<void> stopped = retryDevice
+        ? EnrollmentCertificateSession.cancelAll()
+        : Future<void>.value();
+    await Future.wait<void>(<Future<void>>[
+      if (retryDevice) _clearDeviceLogin(session, stopped),
+      if (retryOwner) _clearAccountData(account, stopped),
+    ]);
   }
 
   Widget _buildStudySection() {
@@ -594,7 +786,7 @@ class HomePageState extends State<HomePage> {
   List<Widget> _buildDashboardWidgets() {
     return <Widget>[
       const SizedBox(height: 16),
-      if (courseData?.courses.isNotEmpty ?? false)
+      if (isLogin && (courseData?.courses.isNotEmpty ?? false))
         TodayScheduleCard(
           courseData: courseData!,
           onTap: () async {
@@ -661,19 +853,18 @@ class HomePageState extends State<HomePage> {
     );
   }
 
-  Future<void> _loadCourseData() async {
+  void _loadCourseData() {
     if (!mounted) return;
-    final CourseData? cached = CourseData.load(
-      PreferenceUtil.instance.getString(
-        ApConstants.currentSemesterCode,
-        ApConstants.semesterLatest,
-      ),
-    );
-    // Replace rather than keep the previous value: a missing cache (e.g.
-    // right after a semester rollover) should not leave last semester's
-    // timetable on screen, and an intentionally empty timetable is kept so
-    // the card can say "no courses" instead of "not loaded".
-    setState(() => courseData = cached);
+    final MyAppState appState = ShareDataWidget.of(context)!.data;
+    final String? account = appState.isLogin
+        ? appState.loginSession.account
+        : null;
+    setState(() {
+      _courseAccount = account;
+      courseData = account == null
+          ? null
+          : AccountCourseCache.loadCurrent(account);
+    });
   }
 
   Future<void> openDesktopWebViewPage(

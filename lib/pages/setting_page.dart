@@ -1,7 +1,11 @@
 import 'package:ap_common/ap_common.dart';
 import 'package:flutter/material.dart';
 import 'package:nsysu_ap/config/constants.dart';
+import 'package:nsysu_ap/utils/account_course_cache.dart';
+import 'package:nsysu_ap/utils/course_reminders.dart';
+import 'package:nsysu_ap/utils/school_login_session.dart';
 import 'package:nsysu_ap/widgets/app_language_setting_item.dart';
+import 'package:nsysu_ap/widgets/course_reminder_picker.dart';
 import 'package:nsysu_ap/widgets/share_data_widget.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
@@ -34,6 +38,16 @@ class SettingPageState extends State<SettingPage> {
 
   @override
   Widget build(BuildContext context) {
+    final SchoolLoginSession session = ShareDataWidget.of(
+      context,
+    )!.data.loginSession;
+    final int attempt = session.loginAttempt;
+    final String notifyTag = session.isAuthenticated
+        ? AccountCourseCache.tag(
+            session.account,
+            AccountCourseCache.currentSemester,
+          )
+        : 'signed-out';
     return Scaffold(
       key: _scaffoldKey,
       appBar: AppBar(title: Text(ap.settings)),
@@ -45,8 +59,29 @@ class SettingPageState extends State<SettingPage> {
               text: ap.notificationItem,
               icon: Icons.notifications_outlined,
             ),
-            const SettingCard(
-              children: <Widget>[CheckCourseNotifyItem(), ClearAllNotifyItem()],
+            SettingCard(
+              children: <Widget>[
+                SettingItem(
+                  text: ap.courseNotify,
+                  subText: ap.courseNotifySubTitle,
+                  icon: Icons.notifications_outlined,
+                  onTap: () => showCourseReminderPicker(
+                    context,
+                    session: session,
+                    tag: notifyTag,
+                    isCurrent: () =>
+                        mounted &&
+                        session.isAuthenticated &&
+                        session.isCurrentAttempt(attempt),
+                  ),
+                ),
+                SettingItem(
+                  text: ap.cancelAllNotify,
+                  subText: ap.cancelAllNotifySubTitle,
+                  icon: Icons.notifications_off_outlined,
+                  onTap: _clearAllNotifications,
+                ),
+              ],
             ),
             SettingTitle(text: ap.otherSettings, icon: Icons.tune_outlined),
             SettingCard(
@@ -130,8 +165,23 @@ class SettingPageState extends State<SettingPage> {
     );
   }
 
+  Future<void> _clearAllNotifications() async {
+    final NotificationUtil notifications = NotificationUtil.instance;
+    if (!notifications.isSupport) {
+      UiUtil.instance.showToast(context, ap.platformError);
+      return;
+    }
+    try {
+      await CourseReminders.clearAll(notifications);
+      if (mounted) UiUtil.instance.showToast(context, ap.cancelNotifySuccess);
+    } catch (_) {
+      if (mounted) UiUtil.instance.showToast(context, ap.somethingError);
+    }
+  }
+
   Future<void> _getPreference() async {
     final PackageInfo packageInfo = await PackageInfo.fromPlatform();
+    if (!mounted) return;
     setState(() {
       appVersion = packageInfo.version;
       buildNumber = packageInfo.buildNumber;

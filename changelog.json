@@ -1,4 +1,23 @@
 {
+  "unreleased": {
+    "version": "unreleased",
+    "visible": false,
+    "date": "2026/11/30",
+    "zh-TW": [
+      "啟用自動登入後，可在背景登入及更新資料時先預覽已儲存的個人資料，並繼續瀏覽其他頁面",
+      "登入成功後若個人資料載入失敗，可在個資頁重試，無須重新登入",
+      "登出時會清除個資快照及該帳號的校方課表快取，切換帳號後只會顯示自己的課表",
+      "升級後，第一個成功登入的帳號會自動接收這台裝置上尚未綁定帳號的舊課表與自訂課程。已有帳號的課程維持原歸屬，共用裝置請先用舊課表所屬帳號登入。",
+      "可在目前學期的課表開啟「上課提醒」，依課程時段新增或取消提醒。切換帳號後，各帳號的提醒可分別管理。"
+    ],
+    "en-US": [
+      "With auto-login enabled, you can preview your saved profile and keep browsing while the app signs in and refreshes your details.",
+      "If your profile fails to load after sign-in, you can retry from the profile page without signing in again.",
+      "Signing out clears your saved profile and cached school timetable, so each account sees only its own courses.",
+      "After upgrading, the first account to sign in successfully on this device automatically receives older timetables and custom courses that have no account attached. Courses already linked to an account stay with it. On a shared device, sign in first with the account that owns the old timetable.",
+      "Open Class Reminder on the current semester’s timetable to turn reminders on or off by class time. Each account can manage its reminders independently."
+    ]
+  },
   "20101": {
     "version": "2.1.1",
     "visible": true,
