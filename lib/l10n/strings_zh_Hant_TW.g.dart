@@ -252,6 +252,9 @@ class AppLocalizations with BaseTranslations<AppLocale, AppLocalizations> {
 	String get visitingUnSafeLink => '不安全的連結，請確認網址是否正確';
 
 	late final AppLocalizationsEnrollCertificateZhHantTw enrollCertificate = AppLocalizationsEnrollCertificateZhHantTw.internal(_root);
+
+	/// zh-Hant-TW: '刷新公告'
+	String get refreshAnnouncements => '刷新公告';
 }
 
 // Path: enrollCertificate
@@ -421,6 +424,7 @@ extension on AppLocalizations {
 			'enrollCertificate.registrationRequired' => '校方未提供在學證明。請在註冊系統確認並補填必要資料，完成後再重新提取。',
 			'enrollCertificate.registrationSessionUnavailable' => '無法安全地清除先前的註冊系統工作階段。為保護帳號資料，請關閉此頁後再試一次，或改用外部瀏覽器。',
 			'enrollCertificate.registrationComplete' => '完成填寫，重新提取',
+			'refreshAnnouncements' => '刷新公告',
 			_ => null,
 		};
 	}

@@ -110,6 +110,7 @@ class AppLocalizationsEn extends AppLocalizations with BaseTranslations<AppLocal
 	@override String get openingBrowserTitle => 'Open External Website';
 	@override String get visitingUnSafeLink => 'Unsafe link. Please confirm the URL is correct.';
 	@override late final _AppLocalizationsEnrollCertificateEn enrollCertificate = _AppLocalizationsEnrollCertificateEn._(_root);
+	@override String get refreshAnnouncements => 'Refresh announcements';
 }
 
 // Path: enrollCertificate
@@ -239,6 +240,7 @@ extension on AppLocalizationsEn {
 			'enrollCertificate.registrationRequired' => 'The university did not issue a certificate. Check and complete any required information in the registration system, then retrieve the certificate again.',
 			'enrollCertificate.registrationSessionUnavailable' => 'The previous registration session could not be cleared safely. To protect your account, close this page and try again, or use an external browser.',
 			'enrollCertificate.registrationComplete' => 'Finished — Retrieve Again',
+			'refreshAnnouncements' => 'Refresh announcements',
 			_ => null,
 		};
 	}

@@ -117,6 +117,11 @@ class HomePageState extends State<HomePage> {
       content: content,
       actions: <Widget>[
         IconButton(
+          icon: const Icon(Icons.refresh),
+          tooltip: app.refreshAnnouncements,
+          onPressed: state == HomeState.loading ? null : _refreshAnnouncements,
+        ),
+        IconButton(
           icon: const Icon(Icons.post_add),
           tooltip: ap.announcementReviewSystem,
           onPressed: () async {
@@ -186,6 +191,11 @@ class HomePageState extends State<HomePage> {
           UiUtil.instance.showToast(context, ap.notLoginHint);
         }
     }
+  }
+
+  Future<void> _refreshAnnouncements() async {
+    setState(() => state = HomeState.loading);
+    await _getAllAnnouncement();
   }
 
   Future<void> _getAllAnnouncement() async {

@@ -110,6 +110,7 @@ class AppLocalizationsJa extends AppLocalizations with BaseTranslations<AppLocal
 	@override String get openingBrowserTitle => '外部サイトを開く';
 	@override String get visitingUnSafeLink => '安全でないリンクです。URLが正しいか確認してください';
 	@override late final _AppLocalizationsEnrollCertificateJa enrollCertificate = _AppLocalizationsEnrollCertificateJa._(_root);
+	@override String get refreshAnnouncements => 'お知らせを更新';
 }
 
 // Path: enrollCertificate
@@ -239,6 +240,7 @@ extension on AppLocalizationsJa {
 			'enrollCertificate.registrationRequired' => '大学から在学証明書が発行されませんでした。学籍登録システムで必要事項を確認・入力してから再取得してください。',
 			'enrollCertificate.registrationSessionUnavailable' => '以前の学籍登録セッションを安全に削除できませんでした。アカウントを保護するため、このページを閉じて再試行するか、外部ブラウザーを使用してください。',
 			'enrollCertificate.registrationComplete' => '入力を完了して再取得',
+			'refreshAnnouncements' => 'お知らせを更新',
 			_ => null,
 		};
 	}

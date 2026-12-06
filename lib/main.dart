@@ -36,6 +36,9 @@ Future<void> main(List<String> args) async {
   /// Register all ap_common injection util
   registerOneForAll();
 
+  // Announcements are served by the Worker, not the legacy nkust.taki.dog host.
+  AnnouncementHelper.reInstance(host: 'ap.nsysu.club', tag: 'ap');
+
   await (PreferenceUtil.instance as ApPreferenceUtil).init(
     key: Constants.key,
     iv: Constants.iv,
