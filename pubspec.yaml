@@ -35,7 +35,7 @@ dependencies:
   desktop_webview_window: ^0.3.0
   google_sign_in_dartio: ^0.3.0
   package_info_plus: ^8.0.3
-  path_provider: ^2.1.5
+  path_provider: ^2.1.6
   printing: 5.15.1
 
 dev_dependencies:
