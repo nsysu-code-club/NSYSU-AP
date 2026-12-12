@@ -13,6 +13,7 @@ import 'package:nsysu_ap/pages/guide/school_map_page.dart';
 import 'package:nsysu_ap/pages/info/shcool_info_page.dart';
 import 'package:nsysu_ap/pages/login/login_page.dart';
 import 'package:nsysu_ap/pages/setting_page.dart';
+import 'package:nsysu_ap/pages/student_leave_page.dart';
 import 'package:nsysu_ap/pages/study/course_page.dart';
 import 'package:nsysu_ap/pages/study/score_page.dart';
 import 'package:nsysu_ap/pages/tuition_and_fees_page.dart';
@@ -391,6 +392,11 @@ class HomePageState extends State<HomePage> {
             onTap: () => _openPage(const TuitionAndFeesPage(), needLogin: true),
           ),
           DrawerMenuItem(
+            icon: Icons.event_busy,
+            title: app.studentLeave,
+            onTap: () => _openPage(const StudentLeavePage(), needLogin: true),
+          ),
+          DrawerMenuItem(
             icon: ApIcon.info,
             title: ap.schoolInfo,
             onTap: () => _openPage(SchoolInfoPage(), useCupertinoRoute: false),
@@ -441,6 +447,7 @@ class HomePageState extends State<HomePage> {
                 SelcrsHelper.instance.logout();
                 GraduationHelper.instance.logout();
                 TuitionHelper.instance.logout();
+                StudentLeaveHelper.instance.logout();
                 setState(() {
                   ShareDataWidget.of(context)!.data.isLogin = false;
                   ShareDataWidget.of(context)!.data.userInfo = null;

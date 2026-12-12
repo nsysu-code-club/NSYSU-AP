@@ -14,6 +14,7 @@ import 'package:nsysu_ap/config/constants.dart';
 import 'package:nsysu_ap/pages/graduation_report_page.dart';
 import 'package:nsysu_ap/pages/home_page.dart';
 import 'package:nsysu_ap/pages/setting_page.dart';
+import 'package:nsysu_ap/pages/student_leave_page.dart';
 import 'package:nsysu_ap/pages/study/course_page.dart';
 import 'package:nsysu_ap/pages/study/score_page.dart';
 import 'package:nsysu_ap/utils/app_locale_controller.dart';
@@ -189,6 +190,8 @@ class MyAppState extends State<MyApp> with WidgetsBindingObserver {
                 ScorePage.routerName: (BuildContext context) => ScorePage(),
                 GraduationReportPage.routerName: (BuildContext context) =>
                     const GraduationReportPage(),
+                StudentLeavePage.routerName: (BuildContext context) =>
+                    const StudentLeavePage(),
                 SettingPage.routerName: (BuildContext context) => SettingPage(),
               },
               theme: ApTheme.light(seedColor),
