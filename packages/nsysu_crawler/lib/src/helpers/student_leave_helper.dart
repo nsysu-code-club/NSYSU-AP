@@ -29,6 +29,24 @@ class StudentLeaveHelper {
     statusCode: 408,
     message: 'student leave operation timed out',
   );
+  // Once a mutation has been sent, a missing response cannot rule out
+  // success. Return the same indeterminate result as an unreadable reply.
+  static const ApiSuccess<StudentLeaveSubmitResult> _unknownSubmission =
+      ApiSuccess<StudentLeaveSubmitResult>(
+        StudentLeaveSubmitResult(
+          statusCode: null,
+          body: '',
+          confirmation: StudentLeaveConfirmation(
+            sections: <StudentLeaveConfirmationSection>[],
+            messages: <String>[],
+            rawText: '',
+          ),
+        ),
+      );
+  static const ApiSuccess<StudentLeaveDeleteResult> _unknownDeletion =
+      ApiSuccess<StudentLeaveDeleteResult>(
+        StudentLeaveDeleteResult(statusCode: null, body: ''),
+      );
   static const GeneralResponse _invalidConfirmAction = GeneralResponse(
     statusCode: 400,
     message: 'invalid sis confirmation action',
@@ -462,6 +480,7 @@ class StudentLeaveHelper {
     return _withSessionOperation(
       generation,
       () => _confirmLeave(confirmForm: confirmForm),
+      onTimeout: () => _unknownSubmission,
     );
   }
 
@@ -585,11 +604,11 @@ class StudentLeaveHelper {
           confirmation: parseStudentLeaveConfirmation(text),
         ),
       );
-    } on DioException catch (e) {
-      return ApiFailure<StudentLeaveSubmitResult>(e);
     } on Exception catch (_) {
-      if (kCrawlerDebugMode) rethrow;
-      return ApiError<StudentLeaveSubmitResult>(GeneralResponse.unknownError());
+      if (!identical(sessionIdentity, _sessionIdentity)) {
+        return const ApiError<StudentLeaveSubmitResult>(_sessionExpired);
+      }
+      return _unknownSubmission;
     }
   }
 
@@ -677,6 +696,7 @@ class StudentLeaveHelper {
       generation,
       () => _deleteLeave(leaveNumber: leaveNumber),
       preserveDeletionAuthorization: true,
+      onTimeout: () => _unknownDeletion,
     );
   }
 
@@ -686,21 +706,30 @@ class StudentLeaveHelper {
     required String leaveNumber,
   }) {
     final int generation = _sessionGeneration;
-    return _withSessionOperation(generation, () async {
-      final ApiResult<GeneralResponse> checkResult = await _checkLeaveDeletion(
-        username: username,
-        password: password,
-        leaveNumber: leaveNumber,
-      );
-      switch (checkResult) {
-        case ApiSuccess<GeneralResponse>():
-          return _deleteLeave(leaveNumber: leaveNumber);
-        case ApiFailure<GeneralResponse>(:final DioException exception):
-          return ApiFailure<StudentLeaveDeleteResult>(exception);
-        case ApiError<GeneralResponse>(:final GeneralResponse response):
-          return ApiError<StudentLeaveDeleteResult>(response);
-      }
-    });
+    bool deleting = false;
+    return _withSessionOperation(
+      generation,
+      () async {
+        final ApiResult<GeneralResponse> checkResult =
+            await _checkLeaveDeletion(
+              username: username,
+              password: password,
+              leaveNumber: leaveNumber,
+            );
+        switch (checkResult) {
+          case ApiSuccess<GeneralResponse>():
+            deleting = true;
+            return _deleteLeave(leaveNumber: leaveNumber);
+          case ApiFailure<GeneralResponse>(:final DioException exception):
+            return ApiFailure<StudentLeaveDeleteResult>(exception);
+          case ApiError<GeneralResponse>(:final GeneralResponse response):
+            return ApiError<StudentLeaveDeleteResult>(response);
+        }
+      },
+      onTimeout: () => deleting
+          ? _unknownDeletion
+          : const ApiError<StudentLeaveDeleteResult>(_operationTimedOut),
+    );
   }
 
   Future<ApiResult<StudentLeaveDeleteResult>> _deleteLeave({
@@ -743,11 +772,11 @@ class StudentLeaveHelper {
           body: text,
         ),
       );
-    } on DioException catch (e) {
-      return ApiFailure<StudentLeaveDeleteResult>(e);
     } on Exception catch (_) {
-      if (kCrawlerDebugMode) rethrow;
-      return ApiError<StudentLeaveDeleteResult>(GeneralResponse.unknownError());
+      if (!identical(sessionIdentity, _sessionIdentity)) {
+        return const ApiError<StudentLeaveDeleteResult>(_sessionExpired);
+      }
+      return _unknownDeletion;
     }
   }
 
@@ -1059,6 +1088,7 @@ class StudentLeaveHelper {
     int expectedGeneration,
     Future<ApiResult<T>> Function() operation, {
     bool preserveDeletionAuthorization = false,
+    ApiResult<T> Function()? onTimeout,
   }) {
     return _withSessionLock(() async {
       if (expectedGeneration != _sessionGeneration) {
@@ -1069,7 +1099,7 @@ class StudentLeaveHelper {
         _operationTimeout,
         onTimeout: () {
           _resetSession();
-          return ApiError<T>(_operationTimedOut);
+          return onTimeout?.call() ?? ApiError<T>(_operationTimedOut);
         },
       );
     });

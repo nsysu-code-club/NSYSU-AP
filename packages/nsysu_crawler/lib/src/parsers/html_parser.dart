@@ -103,6 +103,15 @@ StudentLeaveConfirmation parseStudentLeaveConfirmation(String html) {
     }
   }
 
+  // Element.text concatenates adjacent blocks and drops <br>. Keep the
+  // submission result separate from any preceding instructional text.
+  for (final dom.Element block in document.querySelectorAll(
+    'br, div, p, tr, li, section, h1, h2, h3',
+  )) {
+    block.nodes
+      ..insert(0, dom.Text('\n'))
+      ..add(dom.Text('\n'));
+  }
   final List<String> lines = _extractTextLines(document.body?.text ?? '');
   final List<String> messages = lines
       .where(
@@ -120,7 +129,7 @@ StudentLeaveConfirmation parseStudentLeaveConfirmation(String html) {
     sections: sections,
     messages: messages,
     rawText: lines.join('\n'),
-    noticeLines: _extractLeaveNoticeLines(document),
+    noticeLines: _extractLeaveNoticeLines(lines),
   );
 }
 
@@ -128,15 +137,18 @@ List<StudentLeaveRecord> parseStudentLeaveRecords(String html) {
   final dom.Document document = parse(html, encoding: 'BIG-5');
   final List<StudentLeaveRecord> records = <StudentLeaveRecord>[];
   for (final dom.Element table in _studentLeaveRecordTables(document)) {
-    final List<dom.Element> rows = table.getElementsByTagName('tr');
+    final List<dom.Element> rows = _leaveRows(table);
     for (int i = 1; i < rows.length; i++) {
-      final List<dom.Element> cells = rows[i].getElementsByTagName('td');
+      final List<dom.Element> cells = rows[i].children
+          .where((dom.Element cell) => cell.localName == 'td')
+          .toList();
       if (cells.length < 10) continue;
+      final String number = _cleanText(cells[0].text);
       final dom.Element proofCell = cells[8];
       final dom.Element maintenanceCell = cells[9];
       records.add(
         StudentLeaveRecord(
-          number: _cleanText(cells[0].text),
+          number: number,
           schoolYear: _cleanText(cells[1].text),
           semester: _cleanText(cells[2].text),
           category: _cleanText(cells[3].text),
@@ -147,7 +159,7 @@ List<StudentLeaveRecord> parseStudentLeaveRecords(String html) {
           proofText: _cleanText(proofCell.text),
           proofUrl: _proofHref(proofCell),
           printUrl: _hrefByText(maintenanceCell, '列印'),
-          canDelete: _cleanText(maintenanceCell.text).contains('刪除'),
+          canDelete: _hasLeaveDeleteAction(maintenanceCell, number),
         ),
       );
     }
@@ -189,7 +201,7 @@ StudentLeaveFormConstraints? parseStudentLeaveFormConstraints(String html) {
           ?.querySelectorAll('option')
           .where(
             (dom.Element option) =>
-                option.attributes['disabled'] == null &&
+                _isEnabledOption(option) &&
                 (option.attributes['value'] ?? '').trim().isNotEmpty,
           )
           .map(
@@ -517,9 +529,9 @@ ParsedScoreResult parseScoreData(String html) {
             fontDoc[2].text.length - 1,
           ),
           title: fontDoc[3].text,
-          middleScore: fontDoc[4].text,
+          middleScore: '',
           finalScore: fontDoc[5].text,
-          units: '',
+          units: fontDoc[4].text,
           hours: '',
           required: '',
           at: '',
@@ -569,10 +581,46 @@ bool _isLeaveCourseHeader(List<String> cells) {
       cells[3].contains('課目名稱');
 }
 
+// The HTML parser inserts tbody around implicit rows. Ignore rows owned by
+// nested tables, including records inside a layout table.
+List<dom.Element> _leaveRows(dom.Element table) => table
+    .getElementsByTagName('tr')
+    .where((dom.Element row) => row.parent?.parent == table)
+    .toList();
+
+bool _hasLeaveDeleteAction(dom.Element cell, String number) {
+  if (number.isEmpty) return false;
+  for (final dom.Element action in cell.querySelectorAll('a, button, input')) {
+    if (action.attributes.containsKey('disabled') ||
+        action.attributes['aria-disabled'] == 'true') {
+      continue;
+    }
+    final String label = action.localName == 'input'
+        ? action.attributes['value'] ?? ''
+        : action.text;
+    if (_cleanText(label) != '刪除') continue;
+    final String href = action.attributes['href'] ?? '';
+    final String handler = action.attributes['onclick'] ?? href;
+    final RegExpMatch? check = RegExp(
+      r'''^(?:javascript:\s*)?(?:return\s+)?isTcheck\(\s*['"]?([A-Za-z0-9_-]+)['"]?\s*[,)]''',
+    ).firstMatch(handler.trim());
+    if (check != null) return check[1] == number;
+    final String? url = _resolveSisUrl(
+      href,
+      isAllowedPath: (String path) =>
+          path == '/SLAMS/SLAMS_stuLeave_ischecked.php',
+    );
+    if (url == null) continue;
+    final Map<String, String> params = Uri.parse(url).queryParameters;
+    if (params['act'] == 'check' && params['SLA_SNO'] == number) return true;
+  }
+  return false;
+}
+
 List<dom.Element> _studentLeaveRecordTables(dom.Document document) {
   return document.getElementsByTagName('table').where((dom.Element table) {
-    final List<dom.Element> rows = table.getElementsByTagName('tr');
-    if (rows.isEmpty) return false;
+    final List<dom.Element> rows = _leaveRows(table);
+    if (rows.isEmpty || rows.first.children.length < 10) return false;
     final String headerText = _cleanText(rows.first.text);
     return headerText.contains('請假單編號') &&
         headerText.contains('學年') &&
@@ -598,28 +646,7 @@ List<String> _extractTextLines(String text) {
   ];
 }
 
-List<String> _extractLeaveNoticeLines(dom.Document document) {
-  List<dom.Element> candidates = document
-      .querySelectorAll('td, div, font, span, p')
-      .where((dom.Element element) => element.text.contains('請同學注意以下說明'))
-      .toList();
-  if (candidates.isEmpty) {
-    candidates = document
-        .querySelectorAll('*')
-        .where((dom.Element element) => element.text.contains('請同學注意以下說明'))
-        .toList();
-  }
-  if (candidates.isEmpty) return const <String>[];
-
-  candidates.sort(
-    (dom.Element a, dom.Element b) =>
-        _cleanText(a.text).length.compareTo(_cleanText(b.text).length),
-  );
-  final String html = candidates.first.innerHtml.replaceAll(
-    RegExp(r'<br\s*/?>', caseSensitive: false),
-    '\n',
-  );
-  final List<String> lines = _extractTextLines(parseFragment(html).text ?? '');
+List<String> _extractLeaveNoticeLines(List<String> lines) {
   final int startIndex = lines.indexWhere(
     (String line) => line.contains('請同學注意以下說明'),
   );
@@ -648,7 +675,11 @@ Map<String, String>? _extractFormFields(dom.Element form) {
         !_isSuccessfulFormControl(input, form)) {
       continue;
     }
-    if (!addField(name, input.attributes['value'] ?? '')) return null;
+    final String type = (input.attributes['type'] ?? '').toLowerCase();
+    final String defaultValue = type == 'checkbox' || type == 'radio'
+        ? 'on'
+        : '';
+    if (!addField(name, input.attributes['value'] ?? defaultValue)) return null;
   }
   for (final dom.Element textarea in form.getElementsByTagName('textarea')) {
     final String? name = textarea.attributes['name'];
@@ -778,7 +809,7 @@ List<String> _selectValues(dom.Element? select) {
   if (select == null) return const <String>[];
   final Set<String> values = <String>{};
   for (final dom.Element option in select.querySelectorAll('option')) {
-    if (option.attributes['disabled'] != null) continue;
+    if (!_isEnabledOption(option)) continue;
     final String value = (option.attributes['value'] ?? '').trim();
     if (_isValidTimeValue(value)) values.add(value);
   }

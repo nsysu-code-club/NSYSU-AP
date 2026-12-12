@@ -367,6 +367,76 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  for (final bool rejected in <bool>[true, false]) {
+    testWidgets(
+      rejected
+          ? 'rejection replaces the preview and removes the consumed action'
+          : 'unknown submission returns for a refresh without retrying',
+      (WidgetTester tester) async {
+        final _FakeStudentLeaveHelper helper = _FakeStudentLeaveHelper();
+        addTearDown(helper.dio.close);
+        const String reason = '假單送出失敗，請假時間重疊';
+        helper.submitResult = StudentLeaveSubmitResult(
+          statusCode: rejected ? 200 : null,
+          body: rejected ? reason : '',
+          confirmation: StudentLeaveConfirmation(
+            messages: <String>[if (rejected) reason],
+            rawText: rejected ? reason : '',
+            sections: const <StudentLeaveConfirmationSection>[],
+          ),
+        );
+        const StudentLeavePreviewResult preview = StudentLeavePreviewResult(
+          statusCode: 200,
+          body: '',
+          confirmation: StudentLeaveConfirmation(
+            messages: <String>[],
+            rawText: 'preview',
+            sections: <StudentLeaveConfirmationSection>[],
+          ),
+          confirmForm: StudentLeaveConfirmForm(
+            action: 'SLAMS_stuLeave_add_act.php',
+            fields: <String, String>{'confirm': '1'},
+          ),
+        );
+        await tester.pumpWidget(
+          _testApp(const Scaffold(body: Text('records'))),
+        );
+        final Future<bool?> refresh =
+            Navigator.of(tester.element(find.text('records'))).push<bool>(
+              MaterialPageRoute<bool>(
+                builder: (_) => StudentLeaveResultPage(
+                  previewResult: preview,
+                  helper: helper,
+                ),
+              ),
+            );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(app.studentLeaveFinalSubmit));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(app.optionComfirm));
+        await tester.pumpAndSettle();
+
+        expect(helper.confirmRequestCount, 1);
+        expect(find.text(app.studentLeaveFinalSubmit), findsNothing);
+        expect(find.text('preview'), findsNothing);
+        if (rejected) {
+          expect(find.text(app.studentLeaveSubmitFailedTitle), findsOneWidget);
+          expect(find.text(reason), findsOneWidget);
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
+          expect(await refresh, isNull);
+        } else {
+          expect(find.text('records'), findsOneWidget);
+          expect(
+            find.text(app.studentLeaveSubmitUnknownResult),
+            findsOneWidget,
+          );
+          expect(await refresh, isTrue);
+        }
+      },
+    );
+  }
+
   testWidgets('submitted result keeps the server response message', (
     WidgetTester tester,
   ) async {
@@ -538,6 +608,16 @@ class _FakeStudentLeaveHelper extends StudentLeaveHelper {
 
   int get recordRequestCount => _recordRequests.length;
   int deleteRequestCount = 0;
+  int confirmRequestCount = 0;
+  late StudentLeaveSubmitResult submitResult;
+
+  @override
+  Future<ApiResult<StudentLeaveSubmitResult>> confirmLeave({
+    required StudentLeaveConfirmForm confirmForm,
+  }) async {
+    confirmRequestCount++;
+    return ApiSuccess<StudentLeaveSubmitResult>(submitResult);
+  }
 
   @override
   Future<ApiResult<StudentLeaveDeleteResult>> checkAndDeleteLeave({

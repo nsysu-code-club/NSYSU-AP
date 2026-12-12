@@ -20,6 +20,9 @@ import 'package:nsysu_ap/pages/tuition_and_fees_page.dart';
 import 'package:nsysu_ap/pages/user_info_page.dart';
 import 'package:nsysu_ap/resources/image_assets.dart';
 import 'package:nsysu_ap/utils/app_localizations.dart';
+import 'package:nsysu_ap/utils/enroll_certificate/enroll_certificate_cache.dart';
+import 'package:nsysu_ap/utils/enroll_certificate/enrollment_certificate_session.dart';
+import 'package:nsysu_ap/utils/enroll_certificate/registration_cookie_store.dart';
 import 'package:nsysu_ap/utils/utils.dart';
 import 'package:nsysu_ap/widgets/share_data_widget.dart';
 import 'package:nsysu_crawler/nsysu_crawler.dart';
@@ -91,12 +94,6 @@ class HomePageState extends State<HomePage> {
         AppTrackingUtils.show(context: context);
       }
     });
-    if (Intl.defaultLocale != null) {
-      AnalyticsUtil.instance.setUserProperty(
-        AnalyticsConstants.language,
-        Locale(Intl.defaultLocale!).languageCode,
-      );
-    }
     FirebaseMessagingUtils.instance.init(
       onClick: (RemoteMessage message) {
         if (kDebugMode) {
@@ -265,32 +262,38 @@ class HomePageState extends State<HomePage> {
   Future<void> _checkUpdate() async {
     if (kIsWeb) return;
     final PackageInfo packageInfo = await PackageInfo.fromPlatform();
-    final String currentVersion = PreferenceUtil.instance.getString(
-      Constants.prefCurrentVersion,
+    final String lastChangelogVersion = PreferenceUtil.instance.getString(
+      Constants.prefLastChangelogVersion,
       '',
     );
-    if (currentVersion != packageInfo.buildNumber) {
+    if (lastChangelogVersion != packageInfo.version) {
       final Map<String, dynamic>? rawData = await FileAssets.changelogData;
-      //TODO: improve by object
-      final Map<String, dynamic>? map =
-          rawData?[packageInfo.buildNumber] as Map<String, dynamic>?;
-      if (map == null) return;
-      final dynamic rawContent = map[ap.locale];
-      final String? updateNoteContent = switch (rawContent) {
-        final String s => s,
-        final List<dynamic> l => l.map((dynamic e) => '* $e').join('\n'),
-        _ => null,
-      };
+      final Map<String, dynamic>? map = FileAssets.changelogForVersion(
+        rawData,
+        packageInfo.version,
+      );
       if (!mounted) return;
-      DialogUtils.showUpdateContent(
-        context,
-        'v${packageInfo.version}\n'
-        '$updateNoteContent',
+      final String? updateNoteContent = FileAssets.changelogContent(
+        map,
+        ap.locale,
       );
-      PreferenceUtil.instance.setString(
-        Constants.prefCurrentVersion,
-        packageInfo.buildNumber,
-      );
+      final bool visible = map?['visible'] as bool? ?? true;
+      if (visible &&
+          updateNoteContent != null &&
+          updateNoteContent.isNotEmpty) {
+        DialogUtils.showUpdateContent(
+          context,
+          'v${packageInfo.version}\n'
+          '$updateNoteContent',
+        );
+      }
+      // Retry missing notes later instead of marking unseen content as read.
+      if (!visible || updateNoteContent != null) {
+        await PreferenceUtil.instance.setString(
+          Constants.prefLastChangelogVersion,
+          packageInfo.version,
+        );
+      }
     }
     if (!Constants.isInDebugMode) {
       final FirebaseRemoteConfig remoteConfig = FirebaseRemoteConfig.instance;
@@ -342,110 +345,147 @@ class HomePageState extends State<HomePage> {
           Constants.prefDisplayPicture,
           true,
         ),
-          onTapHeader: () {
-            if (isLogin) {
-              if (userInfo != null) {
-                ApUtils.pushCupertinoStyle(
-                  context,
-                  UserInfoPage(userInfo: userInfo!),
-                );
-              }
-            } else {
-              if (!isTablet) Navigator.of(context).pop();
-              openLoginPage();
+        onTapHeader: () {
+          if (isLogin) {
+            if (userInfo != null) {
+              ApUtils.pushCupertinoStyle(
+                context,
+                UserInfoPage(userInfo: userInfo!),
+              );
             }
-          },
-          widgets: <Widget>[
-            if (isTablet)
-              DrawerMenuItem(
-                icon: ApIcon.home,
-                title: ap.home,
-                onTap: () => setState(() => content = null),
-              ),
-            _buildStudySection(),
+          } else {
+            if (!isTablet) Navigator.of(context).pop();
+            openLoginPage();
+          }
+        },
+        widgets: <Widget>[
+          if (isTablet)
             DrawerMenuItem(
-              icon: ApIcon.directionsBus,
-              title: ap.bus,
-              onTap: () =>
-                  _openPage(BusListPage(locale: Locale(Intl.defaultLocale!))),
+              icon: ApIcon.home,
+              title: ap.home,
+              onTap: () {
+                setState(() => content = null);
+                // Desktop keeps HomePage mounted while other pages are shown
+                // in `content`, so re-read the course cache on return. Skip it
+                // while logged out so a previous user's cached timetable is
+                // not shown again after logout.
+                if (isLogin) _loadCourseData();
+              },
             ),
-            _buildSchoolNavigationSection(),
-            DrawerMenuItem(
-              icon: ApIcon.school,
-              title: app.graduationCheckChecklist,
-              onTap: () =>
-               
+          _buildStudySection(),
+          DrawerMenuItem(
+            icon: ApIcon.directionsBus,
+            title: ap.bus,
+            onTap: () =>
+                _openPage(BusListPage(locale: Locale(Intl.defaultLocale!))),
+          ),
+          _buildSchoolNavigationSection(),
+          DrawerMenuItem(
+            icon: ApIcon.school,
+            title: app.graduationCheckChecklist,
+            onTap: () =>
                 _openPage(const GraduationReportPage(), needLogin: true),
-            ),
-            DrawerMenuItem(
-              icon: ApIcon.monetizationOn,
-              title: app.tuitionAndFees,
-              onTap: () => _openPage(const TuitionAndFeesPage(), needLogin: true),
-            ),
-            DrawerMenuItem(
-              icon: Icons.event_busy,
-              title: app.studentLeave,
-              onTap: () => _openPage(const StudentLeavePage(), needLogin: true),
-            ),
-            DrawerMenuItem(
-              icon: ApIcon.info,
-              title: ap.schoolInfo,
-              onTap: () => _openPage(SchoolInfoPage(), useCupertinoRoute: false),
-            ),
-            DrawerMenuItem(
-              icon: ApIcon.face,
-              title: ap.about,
-              onTap: () => _openPage(
-                AboutUsPage(
-                  assetImage: ImageAssets.nsysu,
-                  githubName: 'nsysu-code-club',
-                  email: 'nsysu.gdsc@gmail.com',
-                  appLicense: app.aboutOpenSourceContent,
-                  fbFanPageId: '100906232372556',
-                  instagramUsername: 'gdsc_nsysu',
-                  fbFanPageUrl: 'https://www.facebook.com/NSYSUGDSC',
-                  githubUrl: 'https://github.com/nsysu-code-club',
-                ),
+          ),
+          DrawerMenuItem(
+            icon: ApIcon.monetizationOn,
+            title: app.tuitionAndCert,
+            onTap: () => _openPage(const TuitionAndFeesPage(), needLogin: true),
+          ),
+          DrawerMenuItem(
+            icon: Icons.event_busy,
+            title: app.studentLeave,
+            onTap: () => _openPage(const StudentLeavePage(), needLogin: true),
+          ),
+          DrawerMenuItem(
+            icon: ApIcon.info,
+            title: ap.schoolInfo,
+            onTap: () => _openPage(SchoolInfoPage(), useCupertinoRoute: false),
+          ),
+          DrawerMenuItem(
+            icon: ApIcon.face,
+            title: ap.about,
+            onTap: () => _openPage(
+              AboutUsPage(
+                assetImage: ImageAssets.nsysu,
+                githubName: 'nsysu-code-club',
+                email: 'nsysu.gdsc@gmail.com',
+                appLicense: app.aboutOpenSourceContent,
+                fbFanPageId: '100906232372556',
+                instagramUsername: 'gdsc_nsysu',
+                fbFanPageUrl: 'https://www.facebook.com/NSYSUGDSC',
+                githubUrl: 'https://github.com/nsysu-code-club',
               ),
             ),
+          ),
+          DrawerMenuItem(
+            icon: ApIcon.settings,
+            title: ap.settings,
+            onTap: () => _openPage(SettingPage()),
+          ),
+          if (isLogin) ...<Widget>[
+            const DrawerDivider(),
             DrawerMenuItem(
-              icon: ApIcon.settings,
-              title: ap.settings,
-              onTap: () => _openPage(SettingPage()),
-            ),
-            if (isLogin) ...<Widget>[
-              const DrawerDivider(),
-              DrawerMenuItem(
-                icon: ApIcon.powerSettingsNew,
-                title: ap.logout,
-                iconColor: colorScheme.error,
-                onTap: () async {
-                  await PreferenceUtil.instance.setBool(
-                    Constants.prefAutoLogin,
-                    false,
-                  );
-                  SelcrsHelper.instance.logout();
-                  GraduationHelper.instance.logout();
-                  TuitionHelper.instance.logout();
+              icon: ApIcon.powerSettingsNew,
+              title: ap.logout,
+              iconColor: colorScheme.error,
+              onTap: () async {
+                final String activeUsername = SelcrsHelper.instance.username
+                    .trim();
+                final String username = activeUsername.isNotEmpty
+                    ? activeUsername
+                    : PreferenceUtil.instance
+                          .getString(Constants.prefUsername, '')
+                          .trim();
+                // Revoke active pages before the first await, then drain any
+                // write already in progress before removing account data.
+                final Future<void> enrollmentStopped =
+                    EnrollmentCertificateSession.cancelAll();
+                final Future<void> cookiesCleared =
+                    RegistrationCookieStore.clear(
+                      beforeClear: () => enrollmentStopped,
+                    );
+                SelcrsHelper.instance.logout();
+                GraduationHelper.instance.logout();
+                TuitionHelper.instance.logout();
                 StudentLeaveHelper.instance.logout();
-                  await ApCommonPlugin.clearCourseWidget();
-                  if (!mounted) return;
                 setState(() {
-                    ShareDataWidget.of(context)!.data.isLogin = false;
-                    ShareDataWidget.of(context)!.data.userInfo = null;
-                    courseData = null;
-                  });
+                  ShareDataWidget.of(context)!.data.isLogin = false;
+                  ShareDataWidget.of(context)!.data.userInfo = null;
+                  courseData = null;
                   content = null;
-                  if (!isTablet) {
-                      Navigator.of(context).pop();
-                  }
-                  _checkLoginState();
-                },
-              ),
-            ],
+                });
+                await PreferenceUtil.instance.setBool(
+                  Constants.prefAutoLogin,
+                  false,
+                );
+                await enrollmentStopped;
+                await cookiesCleared;
+                await _clearEnrollmentCertificateCache(username);
+                await ApCommonPlugin.clearCourseWidget();
+                if (!mounted) return;
+                if (!isTablet) {
+                  Navigator.of(context).pop();
+                }
+                _checkLoginState();
+              },
+            ),
           ],
-        ),
+        ],
+      ),
     );
+  }
+
+  Future<void> _clearEnrollmentCertificateCache(String username) async {
+    if (username.isEmpty) return;
+
+    try {
+      await EnrollCertificateCache(username: username).clear();
+    } on Exception catch (error) {
+      debugPrint(
+        'Failed to clear enrollment certificate cache during logout: '
+        '${error.runtimeType}',
+      );
+    }
   }
 
   Widget _buildStudySection() {
@@ -561,7 +601,7 @@ class HomePageState extends State<HomePage> {
   List<Widget> _buildDashboardWidgets() {
     return <Widget>[
       const SizedBox(height: 16),
-      if (courseData != null)
+      if (courseData?.courses.isNotEmpty ?? false)
         TodayScheduleCard(
           courseData: courseData!,
           onTap: () async {
@@ -583,9 +623,12 @@ class HomePageState extends State<HomePage> {
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Card(
         child: InkWell(
-          onTap: () {
+          onTap: () async {
             if (isLogin) {
-              ApUtils.pushCupertinoStyle(context, CoursePage());
+              await Navigator.of(
+                context,
+              ).push(MaterialPageRoute<void>(builder: (_) => CoursePage()));
+              _loadCourseData();
             } else {
               openLoginPage();
             }
@@ -603,7 +646,11 @@ class HomePageState extends State<HomePage> {
                 const SizedBox(width: 16),
                 Expanded(
                   child: Text(
-                    isLogin ? ap.courseEmpty : ap.notLogin,
+                    !isLogin
+                        ? ap.notLogin
+                        : courseData == null
+                        ? app.courseNotLoaded
+                        : ap.courseEmpty,
                     style: TextStyle(
                       color: Theme.of(context).colorScheme.outline,
                     ),
@@ -622,15 +669,18 @@ class HomePageState extends State<HomePage> {
   }
 
   Future<void> _loadCourseData() async {
+    if (!mounted) return;
     final CourseData? cached = CourseData.load(
       PreferenceUtil.instance.getString(
         ApConstants.currentSemesterCode,
         ApConstants.semesterLatest,
       ),
     );
-    if (cached != null && cached.courses.isNotEmpty) {
-      setState(() => courseData = cached);
-    }
+    // Replace rather than keep the previous value: a missing cache (e.g.
+    // right after a semester rollover) should not leave last semester's
+    // timetable on screen, and an intentionally empty timetable is kept so
+    // the card can say "no courses" instead of "not loaded".
+    setState(() => courseData = cached);
   }
 
   Future<void> openDesktopWebViewPage(

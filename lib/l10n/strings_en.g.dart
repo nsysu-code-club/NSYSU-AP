@@ -71,7 +71,7 @@ class AppLocalizationsEn extends AppLocalizations with BaseTranslations<AppLocal
 	@override String get studentLeaveDeleteFailedTitle => 'Leave deletion failed';
 	@override String get studentLeaveDeleteFailed => 'Leave deletion failed. Please check the school system before trying again.';
 	@override String get studentLeaveDeleteUnknownTitle => 'Deletion needs confirmation';
-	@override String get studentLeaveDeleteUnknownResult => 'The school system received the deletion request, but the result could not be verified. Refresh the list to confirm.';
+	@override String get studentLeaveDeleteUnknownResult => 'The deletion result is unknown. Check the refreshed list before trying again.';
 	@override String get studentLeaveEmpty => 'No leave records for this semester';
 	@override String get studentLeaveNumber => 'Request No.';
 	@override String studentLeaveYearSemester({required Object year, required Object semester}) => 'Academic Year ${year}, Semester ${semester}';
@@ -111,9 +111,10 @@ class AppLocalizationsEn extends AppLocalizations with BaseTranslations<AppLocal
 	@override String get studentLeaveSubmitFailedTitle => 'Leave request failed';
 	@override String get studentLeaveSubmitFailed => 'Leave request submission failed. Please check the school system before trying again.';
 	@override String get studentLeaveSubmitUnknownTitle => 'Submission needs confirmation';
-	@override String get studentLeaveSubmitUnknownResult => 'Submitted, but the school system response could not be verified. Please check the school system.';
+	@override String get studentLeaveSubmitUnknownResult => 'The submission result is unknown. Check your leave records before submitting again.';
 	@override String get studentLeaveLoginFailed => 'Could not log in to the leave system. Please check your account or try again later.';
 	@override String get studentLeaveTimeInvalid => 'End time must be later than start time';
+	@override String get tuitionAndCert => 'Tuition & Enrollment Cert';
 	@override String tuitionAndFeesItemTitleFormat({required Object amount, required Object date}) => 'Amount：${amount}\nDate of Payment：${date}';
 	@override String get admissionGuide => 'Admission Guide';
 	@override String get tuitionAndFeesPageHint => 'Click to view the receipt or fees bill';
@@ -129,6 +130,7 @@ class AppLocalizationsEn extends AppLocalizations with BaseTranslations<AppLocal
 	@override String get springSemesterShort => 'Spring';
 	@override String get summerSemesterShort => 'Summer';
 	@override String get tuitionAndFeesEmpty => 'Oops！No tuition and fees data～😋';
+	@override String get courseNotLoaded => 'Timetable not loaded yet, tap to view';
 	@override String get hasPreScoreHint => 'Some subjects have scores available for preview, but are not final.';
 	@override String get pleaseConfirmForm => 'Please fill out confirm form before login.\nIf you still can\'t log in after filling in, please click on the upper right corner to fill in through other browsers (ex. Chrome)';
 	@override String get openBrowserToFill => 'Open browser to fill';
@@ -138,6 +140,7 @@ class AppLocalizationsEn extends AppLocalizations with BaseTranslations<AppLocal
 	@override String busScheduledTime({required Object time}) => 'Scheduled\n${time}';
 	@override String get busDeparted => 'Departed';
 	@override String get busNotOperating => 'Not\nOperating';
+	@override String get busNoLiveBus => 'No live bus';
 	@override String get towCarHelper => 'Tow Car Helper';
 	@override String get subscriptionArea => 'Subscription Area';
 	@override String get towCarNews => 'News';
@@ -163,6 +166,36 @@ class AppLocalizationsEn extends AppLocalizations with BaseTranslations<AppLocal
 	@override String get openingBrowserContent => 'This will open an external website in your browser. Continue?';
 	@override String get openingBrowserTitle => 'Open External Website';
 	@override String get visitingUnSafeLink => 'Unsafe link. Please confirm the URL is correct.';
+	@override late final _AppLocalizationsEnrollCertificateEn enrollCertificate = _AppLocalizationsEnrollCertificateEn._(_root);
+}
+
+// Path: enrollCertificate
+class _AppLocalizationsEnrollCertificateEn extends AppLocalizationsEnrollCertificateZhHantTw {
+	_AppLocalizationsEnrollCertificateEn._(AppLocalizationsEn root) : this._root = root, super.internal(root);
+
+	final AppLocalizationsEn _root; // ignore: unused_field
+
+	// Translations
+	@override String get title => 'Certificate of Enrollment';
+	@override String get regenerate => 'Retrieve Again';
+	@override String get retry => 'Try Again';
+	@override String get download => 'Download / Export';
+	@override String get fileName => 'Certificate of Enrollment';
+	@override String get loadingCached => 'Loading the saved certificate...';
+	@override String get retrieving => 'Retrieving the certificate from the university system...';
+	@override String get missingAccount => 'No account was found. Sign in to the app before obtaining a certificate.';
+	@override String get missingCredentials => 'No saved credentials were found. Sign in to the app again before retrieving a new certificate.';
+	@override String get saveFailed => 'The document was retrieved, but the local cache could not be updated.';
+	@override String get notObtained => 'The certificate has not been obtained. Please try again.';
+	@override String get requestTimedOut => 'The university system timed out. Please try retrieving the certificate later.';
+	@override String get requestFailed => 'The certificate could not be retrieved. Check your connection and try again.';
+	@override String get invalidResponse => 'The university system did not return a valid certificate PDF. Check your credentials or try again later.';
+	@override String get downloadFailed => 'The certificate could not be downloaded or exported. Please try again later.';
+	@override String get openBrowserFailed => 'Could not open the browser. Please try again.';
+	@override String get registrationTitle => 'Online Registration';
+	@override String get registrationRequired => 'The university did not issue a certificate. Check and complete any required information in the registration system, then retrieve the certificate again.';
+	@override String get registrationSessionUnavailable => 'The previous registration session could not be cleared safely. To protect your account, close this page and try again, or use an external browser.';
+	@override String get registrationComplete => 'Finished — Retrieve Again';
 }
 
 /// The flat map containing all translations for locale <en>.
@@ -205,7 +238,7 @@ extension on AppLocalizationsEn {
 			'studentLeaveDeleteFailedTitle' => 'Leave deletion failed',
 			'studentLeaveDeleteFailed' => 'Leave deletion failed. Please check the school system before trying again.',
 			'studentLeaveDeleteUnknownTitle' => 'Deletion needs confirmation',
-			'studentLeaveDeleteUnknownResult' => 'The school system received the deletion request, but the result could not be verified. Refresh the list to confirm.',
+			'studentLeaveDeleteUnknownResult' => 'The deletion result is unknown. Check the refreshed list before trying again.',
 			'studentLeaveEmpty' => 'No leave records for this semester',
 			'studentLeaveNumber' => 'Request No.',
 			'studentLeaveYearSemester' => ({required Object year, required Object semester}) => 'Academic Year ${year}, Semester ${semester}',
@@ -245,9 +278,10 @@ extension on AppLocalizationsEn {
 			'studentLeaveSubmitFailedTitle' => 'Leave request failed',
 			'studentLeaveSubmitFailed' => 'Leave request submission failed. Please check the school system before trying again.',
 			'studentLeaveSubmitUnknownTitle' => 'Submission needs confirmation',
-			'studentLeaveSubmitUnknownResult' => 'Submitted, but the school system response could not be verified. Please check the school system.',
+			'studentLeaveSubmitUnknownResult' => 'The submission result is unknown. Check your leave records before submitting again.',
 			'studentLeaveLoginFailed' => 'Could not log in to the leave system. Please check your account or try again later.',
 			'studentLeaveTimeInvalid' => 'End time must be later than start time',
+			'tuitionAndCert' => 'Tuition & Enrollment Cert',
 			'tuitionAndFeesItemTitleFormat' => ({required Object amount, required Object date}) => 'Amount：${amount}\nDate of Payment：${date}',
 			'admissionGuide' => 'Admission Guide',
 			'tuitionAndFeesPageHint' => 'Click to view the receipt or fees bill',
@@ -263,6 +297,7 @@ extension on AppLocalizationsEn {
 			'springSemesterShort' => 'Spring',
 			'summerSemesterShort' => 'Summer',
 			'tuitionAndFeesEmpty' => 'Oops！No tuition and fees data～😋',
+			'courseNotLoaded' => 'Timetable not loaded yet, tap to view',
 			'hasPreScoreHint' => 'Some subjects have scores available for preview, but are not final.',
 			'pleaseConfirmForm' => 'Please fill out confirm form before login.\nIf you still can\'t log in after filling in, please click on the upper right corner to fill in through other browsers (ex. Chrome)',
 			'openBrowserToFill' => 'Open browser to fill',
@@ -272,6 +307,7 @@ extension on AppLocalizationsEn {
 			'busScheduledTime' => ({required Object time}) => 'Scheduled\n${time}',
 			'busDeparted' => 'Departed',
 			'busNotOperating' => 'Not\nOperating',
+			'busNoLiveBus' => 'No live bus',
 			'towCarHelper' => 'Tow Car Helper',
 			'subscriptionArea' => 'Subscription Area',
 			'towCarNews' => 'News',
@@ -297,6 +333,26 @@ extension on AppLocalizationsEn {
 			'openingBrowserContent' => 'This will open an external website in your browser. Continue?',
 			'openingBrowserTitle' => 'Open External Website',
 			'visitingUnSafeLink' => 'Unsafe link. Please confirm the URL is correct.',
+			'enrollCertificate.title' => 'Certificate of Enrollment',
+			'enrollCertificate.regenerate' => 'Retrieve Again',
+			'enrollCertificate.retry' => 'Try Again',
+			'enrollCertificate.download' => 'Download / Export',
+			'enrollCertificate.fileName' => 'Certificate of Enrollment',
+			'enrollCertificate.loadingCached' => 'Loading the saved certificate...',
+			'enrollCertificate.retrieving' => 'Retrieving the certificate from the university system...',
+			'enrollCertificate.missingAccount' => 'No account was found. Sign in to the app before obtaining a certificate.',
+			'enrollCertificate.missingCredentials' => 'No saved credentials were found. Sign in to the app again before retrieving a new certificate.',
+			'enrollCertificate.saveFailed' => 'The document was retrieved, but the local cache could not be updated.',
+			'enrollCertificate.notObtained' => 'The certificate has not been obtained. Please try again.',
+			'enrollCertificate.requestTimedOut' => 'The university system timed out. Please try retrieving the certificate later.',
+			'enrollCertificate.requestFailed' => 'The certificate could not be retrieved. Check your connection and try again.',
+			'enrollCertificate.invalidResponse' => 'The university system did not return a valid certificate PDF. Check your credentials or try again later.',
+			'enrollCertificate.downloadFailed' => 'The certificate could not be downloaded or exported. Please try again later.',
+			'enrollCertificate.openBrowserFailed' => 'Could not open the browser. Please try again.',
+			'enrollCertificate.registrationTitle' => 'Online Registration',
+			'enrollCertificate.registrationRequired' => 'The university did not issue a certificate. Check and complete any required information in the registration system, then retrieve the certificate again.',
+			'enrollCertificate.registrationSessionUnavailable' => 'The previous registration session could not be cleared safely. To protect your account, close this page and try again, or use an external browser.',
+			'enrollCertificate.registrationComplete' => 'Finished — Retrieve Again',
 			_ => null,
 		};
 	}

@@ -149,6 +149,7 @@ void main() {
             'not-confirmed': StudentLeaveReviewStatus.pending,
             '審核中': StudentLeaveReviewStatus.pending,
             '未通過': StudentLeaveReviewStatus.rejected,
+            '退件待補': StudentLeaveReviewStatus.rejected,
             '未完成': StudentLeaveReviewStatus.rejected,
             'not approved': StudentLeaveReviewStatus.rejected,
             'unapproved': StudentLeaveReviewStatus.rejected,
@@ -457,7 +458,8 @@ void main() {
     });
 
     test('does not reintroduce notices when no result is available', () {
-      const String body = '''<html><body>
+      const String body = '''
+<html><body>
 請同學注意以下說明：
 (3)於系所導生名冊未完成安排前，系統將以系所主任代替導師。
 </body></html>''';

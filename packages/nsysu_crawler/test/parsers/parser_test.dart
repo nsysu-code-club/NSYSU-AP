@@ -127,7 +127,7 @@ void main() {
       expect(result.scores.length, 3);
       expect(result.scores[0].title, '程式設計');
       expect(result.scores[0].courseNumber, 'CSE101');
-      expect(result.scores[0].middleScore, '85');
+      expect(result.scores[0].units, '3');
       expect(result.scores[0].finalScore, '90');
 
       expect(result.scores[2].title, '演算法');
@@ -255,6 +255,47 @@ void main() {
   });
 
   group('parseStudentLeaveRecords', () {
+    test('layout tables do not duplicate records or shift columns', () {
+      final String table = _readFixture('student_leave_records.html');
+      final List<StudentLeaveRecord> records = parseStudentLeaveRecords(
+        '<table><tr><td>$table</td></tr></table>',
+      );
+      expect(records.map((StudentLeaveRecord r) => r.number), <String>[
+        'SL1130001',
+        'SL1130002',
+      ]);
+    });
+
+    test('only an enabled delete action for this record permits deletion', () {
+      final String html = _readFixture('student_leave_records.html');
+      final RegExp action = RegExp(
+        '<a href="SLAMS_stuLeave_ischecked[^<]+</a>',
+      );
+      for (final String replacement in <String>[
+        '不可刪除',
+        '<button disabled>刪除</button>',
+        '<a href="#">不可刪除</a>',
+        '<a href="SLAMS_stuLeave_ischecked.php?SLA_SNO=OTHER&amp;act=check">刪除</a>',
+      ]) {
+        expect(
+          parseStudentLeaveRecords(
+            html.replaceFirst(action, replacement),
+          ).first.canDelete,
+          isFalse,
+          reason: replacement,
+        );
+      }
+      expect(
+        parseStudentLeaveRecords(
+          html.replaceFirst(
+            action,
+            """<a href="javascript:isTcheck('SL1130001')">刪除</a>""",
+          ),
+        ).first.canDelete,
+        isTrue,
+      );
+    });
+
     test('parses leave records and related links from HTML', () {
       final String html = _readFixture('student_leave_records.html');
       final List<StudentLeaveRecord> result = parseStudentLeaveRecords(html);
@@ -329,6 +370,22 @@ void main() {
   });
 
   group('parseStudentLeaveFormConstraints', () {
+    test('skips disabled groups for leave types and time slots', () {
+      final String html = _readFixture('student_leave_add_form.html')
+          .replaceAllMapped(
+            RegExp('<option value="(11|09:30)">[^<]+</option>'),
+            (Match match) => '<optgroup disabled>${match[0]}</optgroup>',
+          );
+      final StudentLeaveFormConstraints constraints =
+          parseStudentLeaveFormConstraints(html)!;
+      expect(
+        constraints.leaveTypes.map((StudentLeaveType t) => t.code),
+        <String>['12', '20'],
+      );
+      expect(constraints.startTimes, <String>['09:00', '10:00']);
+      expect(constraints.endTimes, <String>['09:00', '10:00']);
+    });
+
     test('parses the SIS form options and conservative upload limit', () {
       final String html = _readFixture('student_leave_add_form.html');
       final StudentLeaveFormConstraints? result =
@@ -372,7 +429,7 @@ void main() {
               reason: '補請假',
             );
 
-        expect(constraints.firstEndDate, DateTime(2026, 9, 1));
+        expect(constraints.firstEndDate, DateTime(2026, 9));
         expect(
           constraints.validate(
             request(DateTime(2026, 9, 10, 9), DateTime(2026, 9, 10, 10)),
@@ -494,6 +551,28 @@ void main() {
   });
 
   group('parseStudentLeaveConfirmForm', () {
+    test('keeps wrapped notices separate from compact result messages', () {
+      const String html =
+          '<table><tr><td><font>請同學注意以下說明：</font>'
+          '<br>(1)如有錯誤請修改。<div>(2)請確認內容。</div>'
+          '</td></tr></table><p>假單新增成功</p>';
+      final StudentLeaveConfirmation confirmation =
+          parseStudentLeaveConfirmation(html);
+      expect(confirmation.noticeLines, <String>[
+        '請同學注意以下說明：',
+        '(1)如有錯誤請修改。',
+        '(2)請確認內容。',
+      ]);
+      expect(
+        StudentLeaveSubmitResult(
+          statusCode: 200,
+          body: html,
+          confirmation: confirmation,
+        ).looksSuccessful,
+        isTrue,
+      );
+    });
+
     test('parses preview confirmation form fields from HTML', () {
       final String html = _readFixture('student_leave_confirm_form.html');
       final StudentLeaveConfirmForm? result = parseStudentLeaveConfirmForm(
@@ -557,6 +636,9 @@ void main() {
             <input type="radio" name="confirm" value="N" />
             <input type="radio" name="confirm" value="Y" checked />
             <input type="checkbox" name="notify" value="N" />
+            <input type="radio" name="defaultRadio" checked />
+            <input type="checkbox" name="defaultCheck" checked />
+            <input type="checkbox" name="explicitEmpty" checked value="" />
             <input type="checkbox" name="courseFlag" value="selected" checked />
             <input type="checkbox" name="courseFlag" value="unselected" />
           </form>
@@ -571,6 +653,9 @@ void main() {
       expect(result, isNotNull);
       expect(result!.fields['confirm'], 'Y');
       expect(result.fields['notify'], isNull);
+      expect(result.fields['defaultRadio'], 'on');
+      expect(result.fields['defaultCheck'], 'on');
+      expect(result.fields['explicitEmpty'], '');
       expect(result.fields['courseFlag'], 'selected');
     });
 

@@ -290,15 +290,6 @@ StudentLeaveReviewStatus resolveStudentLeaveReviewStatus(String value) {
       status.contains('exempt')) {
     return StudentLeaveReviewStatus.noReview;
   }
-  if (status.contains('未確認') ||
-      status.contains('未審核') ||
-      status.contains('審核中') ||
-      status.contains('待') ||
-      status.contains('pending') ||
-      status.contains('unconfirmed') ||
-      status.contains('notconfirmed')) {
-    return StudentLeaveReviewStatus.pending;
-  }
   if (status.contains('退') ||
       status.contains('拒') ||
       status.contains('未通過') ||
@@ -319,6 +310,15 @@ StudentLeaveReviewStatus resolveStudentLeaveReviewStatus(String value) {
       status.contains('failed') ||
       status.contains('denied')) {
     return StudentLeaveReviewStatus.rejected;
+  }
+  if (status.contains('未確認') ||
+      status.contains('未審核') ||
+      status.contains('審核中') ||
+      status.contains('待') ||
+      status.contains('pending') ||
+      status.contains('unconfirmed') ||
+      status.contains('notconfirmed')) {
+    return StudentLeaveReviewStatus.pending;
   }
   if (status.contains('已確認') ||
       status.contains('通過') ||
@@ -428,9 +428,10 @@ String _submitResultStatusText(
   // Script-only SIS responses have no parsed text, so retain the body fallback.
   final List<String> resultLines =
       <String>[
-            confirmation.rawText.trim().isNotEmpty
-                ? confirmation.rawText
-                : body,
+            if (confirmation.rawText.trim().isNotEmpty)
+              confirmation.rawText
+            else
+              body,
             ...confirmation.messages,
           ]
           .expand((String text) => text.split(RegExp(r'[\r\n]+')))

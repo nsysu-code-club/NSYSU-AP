@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:ap_common/ap_common.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:nsysu_ap/l10n/strings.g.dart' as nsysu_l10n;
 import 'package:nsysu_ap/utils/app_localizations.dart';
@@ -731,10 +732,22 @@ class _StudentLeaveAddPageState extends State<StudentLeaveAddPage> {
   Future<void> _pickAttachment() async {
     final StudentLeaveFormConstraints? constraints = _constraints;
     if (constraints == null) return;
-    final FilePickerResult? result = await FilePicker.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: constraints.allowedAttachmentExtensions,
-    );
+    final FilePickerResult? result;
+    try {
+      result = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: constraints.allowedAttachmentExtensions,
+        withData: kIsWeb,
+      );
+    } on Exception {
+      if (mounted) {
+        UiUtil.instance.showToast(
+          context,
+          app.studentLeaveAttachmentUnavailable,
+        );
+      }
+      return;
+    }
     if (!mounted) return;
     if (result == null || result.files.isEmpty) return;
     final PlatformFile file = result.files.first;
@@ -1476,6 +1489,7 @@ class StudentLeaveResultPage extends StatefulWidget {
     super.key,
     this.previewResult,
     this.submitResult,
+    this.helper,
   }) : assert(
          previewResult != null || submitResult != null,
          'Either previewResult or submitResult must be provided.',
@@ -1483,6 +1497,7 @@ class StudentLeaveResultPage extends StatefulWidget {
 
   final StudentLeavePreviewResult? previewResult;
   final StudentLeaveSubmitResult? submitResult;
+  final StudentLeaveHelper? helper;
 
   @override
   State<StudentLeaveResultPage> createState() => _StudentLeaveResultPageState();
@@ -1490,16 +1505,17 @@ class StudentLeaveResultPage extends StatefulWidget {
 
 class _StudentLeaveResultPageState extends State<StudentLeaveResultPage> {
   bool _confirmAttempted = false;
-
-  StudentLeaveConfirmation get confirmation =>
-      widget.submitResult?.confirmation ?? widget.previewResult!.confirmation;
-
-  StudentLeaveConfirmForm? get confirmForm =>
-      widget.submitResult == null ? widget.previewResult?.confirmForm : null;
+  StudentLeaveSubmitResult? _rejectedResult;
 
   @override
   Widget build(BuildContext context) {
-    final StudentLeaveConfirmForm? confirmForm = this.confirmForm;
+    final StudentLeaveSubmitResult? submitResult =
+        _rejectedResult ?? widget.submitResult;
+    final StudentLeaveConfirmation confirmation =
+        submitResult?.confirmation ?? widget.previewResult!.confirmation;
+    final StudentLeaveConfirmForm? confirmForm = submitResult == null
+        ? widget.previewResult?.confirmForm
+        : null;
     return Scaffold(
       appBar: AppBar(title: Text(app.studentLeaveResult)),
       body: Column(
@@ -1510,7 +1526,7 @@ class _StudentLeaveResultPageState extends State<StudentLeaveResultPage> {
               children: <Widget>[
                 _ConfirmationHeader(
                   isPreview: confirmForm != null,
-                  submitResult: widget.submitResult,
+                  submitResult: submitResult,
                 ),
                 if (confirmForm != null) ...<Widget>[
                   const SizedBox(height: 12.0),
@@ -1569,7 +1585,7 @@ class _StudentLeaveResultPageState extends State<StudentLeaveResultPage> {
         ],
       ),
     );
-    if (!mounted || confirmed != true) return;
+    if (!mounted || confirmed != true || _confirmAttempted) return;
     setState(() => _confirmAttempted = true);
     showDialog(
       context: context,
@@ -1579,9 +1595,10 @@ class _StudentLeaveResultPageState extends State<StudentLeaveResultPage> {
       ),
       barrierDismissible: false,
     );
-    final ApiResult<StudentLeaveSubmitResult> result = await StudentLeaveHelper
-        .instance
-        .confirmLeave(confirmForm: confirmForm);
+    final ApiResult<StudentLeaveSubmitResult> result =
+        await (widget.helper ?? StudentLeaveHelper.instance).confirmLeave(
+          confirmForm: confirmForm,
+        );
     if (!mounted) return;
     Navigator.of(context, rootNavigator: true).pop();
     switch (result) {
@@ -1589,12 +1606,19 @@ class _StudentLeaveResultPageState extends State<StudentLeaveResultPage> {
         :final StudentLeaveSubmitResult data,
       ):
         final bool? looksSuccessful = data.looksSuccessful;
-        UiUtil.instance.showToast(context, switch (looksSuccessful) {
-          true => app.studentLeaveSubmitSuccess,
-          false => app.studentLeaveSubmitFailed,
-          null => app.studentLeaveSubmitUnknownResult,
-        });
-        if (looksSuccessful == false) return;
+        if (looksSuccessful == false) {
+          setState(() => _rejectedResult = data);
+          return;
+        }
+        if (looksSuccessful == null) {
+          ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(
+              SnackBar(content: Text(app.studentLeaveSubmitUnknownResult)),
+            );
+        } else {
+          UiUtil.instance.showToast(context, app.studentLeaveSubmitSuccess);
+        }
         Navigator.of(context).pop(true);
       case ApiError<StudentLeaveSubmitResult>(:final GeneralResponse response):
         _showStudentLeaveApiError(context, response);

@@ -660,6 +660,45 @@ void main() {
     },
   );
 
+  test(
+    'a lost confirmation response is unknown and cannot be replayed',
+    () async {
+      final StudentLeaveHelper helper = StudentLeaveHelper()
+        ..isLogin = true
+        ..username = 'student';
+      addTearDown(helper.dio.close);
+      final _RecordingAdapter adapter = _RecordingAdapter(
+        responseFactory: _studentLeaveResponse,
+        beforeResponse: (RequestOptions options) async {
+          if (options.uri.path.endsWith('add_act.php')) {
+            throw DioException(
+              requestOptions: options,
+              type: DioExceptionType.receiveTimeout,
+            );
+          }
+        },
+      );
+      helper.dio.httpClientAdapter = adapter;
+      final StudentLeaveConfirmForm form = await _previewConfirmForm(helper);
+      final ApiResult<StudentLeaveSubmitResult> result = await helper
+          .confirmLeave(confirmForm: form);
+      expect(
+        (result as ApiSuccess<StudentLeaveSubmitResult>).data.looksSuccessful,
+        isNull,
+      );
+      expect(
+        await helper.confirmLeave(confirmForm: form),
+        isA<ApiError<StudentLeaveSubmitResult>>(),
+      );
+      expect(
+        adapter.requestUris.where(
+          (Uri uri) => uri.path.endsWith('add_act.php'),
+        ),
+        hasLength(1),
+      );
+    },
+  );
+
   test('confirm forms are session-bound and single-use', () async {
     final StudentLeaveHelper helper = StudentLeaveHelper();
     final _RecordingAdapter adapter = _RecordingAdapter(
@@ -788,6 +827,50 @@ void main() {
       expect(adapter.requestBodies, everyElement(isEmpty));
     },
   );
+
+  for (final String step in <String>['check', 'del']) {
+    test(
+      'a deadline during $step only leaves an actual deletion uncertain',
+      () async {
+        final StudentLeaveHelper helper =
+            StudentLeaveHelper(
+                operationTimeout: const Duration(milliseconds: 100),
+              )
+              ..isLogin = true
+              ..username = 'student';
+        addTearDown(helper.dio.close);
+        final Completer<void> release = Completer<void>();
+        final _RecordingAdapter adapter = _RecordingAdapter(
+          beforeResponse: (RequestOptions options) async {
+            if (options.uri.queryParameters['act'] == step) {
+              await release.future;
+            }
+          },
+        );
+        helper.dio.httpClientAdapter = adapter;
+        final ApiResult<StudentLeaveDeleteResult> result = await helper
+            .checkAndDeleteLeave(
+              username: 'student',
+              password: 'password',
+              leaveNumber: 'SL1130001',
+            );
+        release.complete();
+        expect(helper.isLogin, isFalse);
+        if (step == 'check') {
+          expect(result, isA<ApiError<StudentLeaveDeleteResult>>());
+          expect(adapter.requests, hasLength(1));
+        } else {
+          expect(
+            (result as ApiSuccess<StudentLeaveDeleteResult>)
+                .data
+                .looksSuccessful,
+            isNull,
+          );
+          expect(adapter.requests, hasLength(2));
+        }
+      },
+    );
+  }
 
   test('SIS T check rejects deletion of an already reviewed record', () async {
     final StudentLeaveHelper helper = StudentLeaveHelper();

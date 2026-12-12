@@ -137,8 +137,8 @@ class AppLocalizations with BaseTranslations<AppLocale, AppLocalizations> {
 	/// zh-Hant-TW: '刪除結果待確認'
 	String get studentLeaveDeleteUnknownTitle => '刪除結果待確認';
 
-	/// zh-Hant-TW: '校務系統已收到刪除請求，但回傳結果無法判定，請重新整理假單確認。'
-	String get studentLeaveDeleteUnknownResult => '校務系統已收到刪除請求，但回傳結果無法判定，請重新整理假單確認。';
+	/// zh-Hant-TW: '無法確認刪除結果，請先查看更新後的請假紀錄，避免重複刪除。'
+	String get studentLeaveDeleteUnknownResult => '無法確認刪除結果，請先查看更新後的請假紀錄，避免重複刪除。';
 
 	/// zh-Hant-TW: '這學期還沒有請假紀錄'
 	String get studentLeaveEmpty => '這學期還沒有請假紀錄';
@@ -257,14 +257,17 @@ class AppLocalizations with BaseTranslations<AppLocale, AppLocalizations> {
 	/// zh-Hant-TW: '送出結果待確認'
 	String get studentLeaveSubmitUnknownTitle => '送出結果待確認';
 
-	/// zh-Hant-TW: '已送出，但校務系統回傳結果無法判定，請至校務系統確認。'
-	String get studentLeaveSubmitUnknownResult => '已送出，但校務系統回傳結果無法判定，請至校務系統確認。';
+	/// zh-Hant-TW: '無法確認送出結果，請先查詢請假紀錄，避免重複送出。'
+	String get studentLeaveSubmitUnknownResult => '無法確認送出結果，請先查詢請假紀錄，避免重複送出。';
 
 	/// zh-Hant-TW: '請假系統登入失敗，請確認帳號密碼或稍後再試。'
 	String get studentLeaveLoginFailed => '請假系統登入失敗，請確認帳號密碼或稍後再試。';
 
 	/// zh-Hant-TW: '結束時間需晚於開始時間'
 	String get studentLeaveTimeInvalid => '結束時間需晚於開始時間';
+
+	/// zh-Hant-TW: '學雜費與在學證明'
+	String get tuitionAndCert => '學雜費與在學證明';
 
 	/// zh-Hant-TW: '金額：${amount} 繳費日期：${date}'
 	String tuitionAndFeesItemTitleFormat({required Object amount, required Object date}) => '金額：${amount}\n繳費日期：${date}';
@@ -311,6 +314,9 @@ class AppLocalizations with BaseTranslations<AppLocale, AppLocalizations> {
 	/// zh-Hant-TW: 'Oops！查無任何學雜費資料哦～😋'
 	String get tuitionAndFeesEmpty => 'Oops！查無任何學雜費資料哦～😋';
 
+	/// zh-Hant-TW: '尚未載入課表，點擊查看'
+	String get courseNotLoaded => '尚未載入課表，點擊查看';
+
 	/// zh-Hant-TW: '部分科目為授課老師開放成績查詢 並非最終成績'
 	String get hasPreScoreHint => '部分科目為授課老師開放成績查詢 並非最終成績';
 
@@ -337,6 +343,9 @@ class AppLocalizations with BaseTranslations<AppLocale, AppLocalizations> {
 
 	/// zh-Hant-TW: '未行駛'
 	String get busNotOperating => '未行駛';
+
+	/// zh-Hant-TW: '目前無車輛'
+	String get busNoLiveBus => '目前無車輛';
 
 	/// zh-Hant-TW: '拖車小幫手'
 	String get towCarHelper => '拖車小幫手';
@@ -412,6 +421,77 @@ class AppLocalizations with BaseTranslations<AppLocale, AppLocalizations> {
 
 	/// zh-Hant-TW: '不安全的連結，請確認網址是否正確'
 	String get visitingUnSafeLink => '不安全的連結，請確認網址是否正確';
+
+	late final AppLocalizationsEnrollCertificateZhHantTw enrollCertificate = AppLocalizationsEnrollCertificateZhHantTw.internal(_root);
+}
+
+// Path: enrollCertificate
+class AppLocalizationsEnrollCertificateZhHantTw {
+	AppLocalizationsEnrollCertificateZhHantTw.internal(this._root);
+
+	final AppLocalizations _root; // ignore: unused_field
+
+	// Translations
+
+	/// zh-Hant-TW: '在學證明'
+	String get title => '在學證明';
+
+	/// zh-Hant-TW: '重新提取'
+	String get regenerate => '重新提取';
+
+	/// zh-Hant-TW: '重新執行'
+	String get retry => '重新執行';
+
+	/// zh-Hant-TW: '下載／匯出'
+	String get download => '下載／匯出';
+
+	/// zh-Hant-TW: '在學證明'
+	String get fileName => '在學證明';
+
+	/// zh-Hant-TW: '正在讀取已儲存的在學證明...'
+	String get loadingCached => '正在讀取已儲存的在學證明...';
+
+	/// zh-Hant-TW: '正在向校方系統提取在學證明...'
+	String get retrieving => '正在向校方系統提取在學證明...';
+
+	/// zh-Hant-TW: '找不到目前帳號，請先登入 App 後再取得在學證明。'
+	String get missingAccount => '找不到目前帳號，請先登入 App 後再取得在學證明。';
+
+	/// zh-Hant-TW: '找不到目前登入帳密，請先重新登入 App 後再重新提取。'
+	String get missingCredentials => '找不到目前登入帳密，請先重新登入 App 後再重新提取。';
+
+	/// zh-Hant-TW: '已取得文件，但無法更新本機快取。'
+	String get saveFailed => '已取得文件，但無法更新本機快取。';
+
+	/// zh-Hant-TW: '尚未取得在學證明，請重新執行。'
+	String get notObtained => '尚未取得在學證明，請重新執行。';
+
+	/// zh-Hant-TW: '校方系統回應逾時，請稍後重新提取。'
+	String get requestTimedOut => '校方系統回應逾時，請稍後重新提取。';
+
+	/// zh-Hant-TW: '無法從校方系統取得在學證明，請確認網路後重試。'
+	String get requestFailed => '無法從校方系統取得在學證明，請確認網路後重試。';
+
+	/// zh-Hant-TW: '校方系統未回傳有效的在學證明 PDF，請確認帳密或稍後重試。'
+	String get invalidResponse => '校方系統未回傳有效的在學證明 PDF，請確認帳密或稍後重試。';
+
+	/// zh-Hant-TW: '無法下載／匯出在學證明，請稍後再試。'
+	String get downloadFailed => '無法下載／匯出在學證明，請稍後再試。';
+
+	/// zh-Hant-TW: '無法開啟瀏覽器，請再試一次。'
+	String get openBrowserFailed => '無法開啟瀏覽器，請再試一次。';
+
+	/// zh-Hant-TW: '網路註冊'
+	String get registrationTitle => '網路註冊';
+
+	/// zh-Hant-TW: '校方未提供在學證明。請在註冊系統確認並補填必要資料，完成後再重新提取。'
+	String get registrationRequired => '校方未提供在學證明。請在註冊系統確認並補填必要資料，完成後再重新提取。';
+
+	/// zh-Hant-TW: '無法安全地清除先前的註冊系統工作階段。為保護帳號資料，請關閉此頁後再試一次，或改用外部瀏覽器。'
+	String get registrationSessionUnavailable => '無法安全地清除先前的註冊系統工作階段。為保護帳號資料，請關閉此頁後再試一次，或改用外部瀏覽器。';
+
+	/// zh-Hant-TW: '完成填寫，重新提取'
+	String get registrationComplete => '完成填寫，重新提取';
 }
 
 /// The flat map containing all translations for locale <zh-Hant-TW>.
@@ -454,7 +534,7 @@ extension on AppLocalizations {
 			'studentLeaveDeleteFailedTitle' => '假單刪除失敗',
 			'studentLeaveDeleteFailed' => '假單刪除失敗，請至校務系統確認後再試。',
 			'studentLeaveDeleteUnknownTitle' => '刪除結果待確認',
-			'studentLeaveDeleteUnknownResult' => '校務系統已收到刪除請求，但回傳結果無法判定，請重新整理假單確認。',
+			'studentLeaveDeleteUnknownResult' => '無法確認刪除結果，請先查看更新後的請假紀錄，避免重複刪除。',
 			'studentLeaveEmpty' => '這學期還沒有請假紀錄',
 			'studentLeaveNumber' => '假單編號',
 			'studentLeaveYearSemester' => ({required Object year, required Object semester}) => '${year}學年度第${semester}學期',
@@ -494,9 +574,10 @@ extension on AppLocalizations {
 			'studentLeaveSubmitFailedTitle' => '假單送出失敗',
 			'studentLeaveSubmitFailed' => '假單送出失敗，請先至校務系統確認後再重新嘗試。',
 			'studentLeaveSubmitUnknownTitle' => '送出結果待確認',
-			'studentLeaveSubmitUnknownResult' => '已送出，但校務系統回傳結果無法判定，請至校務系統確認。',
+			'studentLeaveSubmitUnknownResult' => '無法確認送出結果，請先查詢請假紀錄，避免重複送出。',
 			'studentLeaveLoginFailed' => '請假系統登入失敗，請確認帳號密碼或稍後再試。',
 			'studentLeaveTimeInvalid' => '結束時間需晚於開始時間',
+			'tuitionAndCert' => '學雜費與在學證明',
 			'tuitionAndFeesItemTitleFormat' => ({required Object amount, required Object date}) => '金額：${amount}\n繳費日期：${date}',
 			'admissionGuide' => '入學指南',
 			'tuitionAndFeesPageHint' => '點擊可查看收據或繳費單',
@@ -512,6 +593,7 @@ extension on AppLocalizations {
 			'springSemesterShort' => '下',
 			'summerSemesterShort' => '暑',
 			'tuitionAndFeesEmpty' => 'Oops！查無任何學雜費資料哦～😋',
+			'courseNotLoaded' => '尚未載入課表，點擊查看',
 			'hasPreScoreHint' => '部分科目為授課老師開放成績查詢 並非最終成績',
 			'pleaseConfirmForm' => '請先填寫確認表單再進行登入\n若填寫完畢仍無法登入 點擊右上角透過其他瀏覽器填寫(ex. Chrome)',
 			'openBrowserToFill' => '開啟瀏覽器填寫',
@@ -521,6 +603,7 @@ extension on AppLocalizations {
 			'busScheduledTime' => ({required Object time}) => '表定\n${time}',
 			'busDeparted' => '已離站',
 			'busNotOperating' => '未行駛',
+			'busNoLiveBus' => '目前無車輛',
 			'towCarHelper' => '拖車小幫手',
 			'subscriptionArea' => '訂閱區域',
 			'towCarNews' => '最新消息',
@@ -546,6 +629,26 @@ extension on AppLocalizations {
 			'openingBrowserContent' => '將使用瀏覽器開啟外部網站，是否繼續？',
 			'openingBrowserTitle' => '開啟外部網站',
 			'visitingUnSafeLink' => '不安全的連結，請確認網址是否正確',
+			'enrollCertificate.title' => '在學證明',
+			'enrollCertificate.regenerate' => '重新提取',
+			'enrollCertificate.retry' => '重新執行',
+			'enrollCertificate.download' => '下載／匯出',
+			'enrollCertificate.fileName' => '在學證明',
+			'enrollCertificate.loadingCached' => '正在讀取已儲存的在學證明...',
+			'enrollCertificate.retrieving' => '正在向校方系統提取在學證明...',
+			'enrollCertificate.missingAccount' => '找不到目前帳號，請先登入 App 後再取得在學證明。',
+			'enrollCertificate.missingCredentials' => '找不到目前登入帳密，請先重新登入 App 後再重新提取。',
+			'enrollCertificate.saveFailed' => '已取得文件，但無法更新本機快取。',
+			'enrollCertificate.notObtained' => '尚未取得在學證明，請重新執行。',
+			'enrollCertificate.requestTimedOut' => '校方系統回應逾時，請稍後重新提取。',
+			'enrollCertificate.requestFailed' => '無法從校方系統取得在學證明，請確認網路後重試。',
+			'enrollCertificate.invalidResponse' => '校方系統未回傳有效的在學證明 PDF，請確認帳密或稍後重試。',
+			'enrollCertificate.downloadFailed' => '無法下載／匯出在學證明，請稍後再試。',
+			'enrollCertificate.openBrowserFailed' => '無法開啟瀏覽器，請再試一次。',
+			'enrollCertificate.registrationTitle' => '網路註冊',
+			'enrollCertificate.registrationRequired' => '校方未提供在學證明。請在註冊系統確認並補填必要資料，完成後再重新提取。',
+			'enrollCertificate.registrationSessionUnavailable' => '無法安全地清除先前的註冊系統工作階段。為保護帳號資料，請關閉此頁後再試一次，或改用外部瀏覽器。',
+			'enrollCertificate.registrationComplete' => '完成填寫，重新提取',
 			_ => null,
 		};
 	}
