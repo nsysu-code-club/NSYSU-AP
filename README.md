@@ -17,12 +17,6 @@
 ## 開發環境
  - Flutter 穩定版本 v3.44.8
 
-### Dio 相容性
-
-`pubspec.yaml` 暫時將 `ap_common_flutter_core` 固定在包含 `DioExceptionType.transformTimeout` 修正的上游 Git commit。本機與 CI 都可直接執行 `fvm flutter pub get` 安裝依賴。
-
-待共用套件發布修正版後，請更新 `dependencies.ap_common_flutter_core`、移除 Git override，再執行 `fvm flutter pub get` 並提交更新的 `pubspec.lock`。
-
 ### iOS / macOS 工具鏈
 
 iOS 與 macOS 的 CocoaPods 由根目錄的 `Gemfile`／`Gemfile.lock` 固定為 **1.17.0**。在專案根目錄透過 Bundler 啟動 Flutter，讓 Flutter 呼叫的 `pod` 使用固定版本：
