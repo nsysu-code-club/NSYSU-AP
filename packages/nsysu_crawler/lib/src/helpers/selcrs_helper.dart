@@ -16,7 +16,6 @@ import 'package:nsysu_crawler/src/models/score_semester_data.dart';
 import 'package:nsysu_crawler/src/parsers/html_parser.dart';
 import 'package:nsysu_crawler/src/utils/big5/big5.dart';
 import 'package:nsysu_crawler/src/utils/codec_utils.dart';
-import 'package:sprintf/sprintf.dart';
 
 class SelcrsHelper {
   static const String baseUrl = 'https://selcrs.nsysu.edu.tw';
@@ -62,7 +61,7 @@ class SelcrsHelper {
 
   bool get canReLogin => reLoginCount < 5;
 
-  String? get selcrsUrl => sprintf(baseUrl, <int>[index]);
+  String? get selcrsUrl => baseUrl;
 
   int index = 1;
 
