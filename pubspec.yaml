@@ -29,7 +29,7 @@ dependencies:
   #third party plugin
   encrypt: ^5.0.0
   sprintf: ^7.0.0
-  crypto: ^3.0.1
+  crypto: ^3.0.8
   dio: ^5.11.1
   flutter_inappwebview: ^6.1.5
   desktop_webview_window: ^0.3.0
