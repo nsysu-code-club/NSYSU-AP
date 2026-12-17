@@ -65,21 +65,34 @@ platform :ios do
       )
     end
 
-    Plist::Emit.save_plist(
-      {
-        "method" => "app-store-connect",
-        "signingStyle" => "manual",
-        "signingCertificate" => "Apple Distribution",
-        "teamID" => team_id,
-        "provisioningProfiles" => provisioning_profiles,
-      },
-      File.expand_path("../ExportOptions.plist", __dir__)
-    )
+    export_options = {
+      "method" => "app-store-connect",
+      "signingStyle" => "manual",
+      "signingCertificate" => "Apple Distribution",
+      "teamID" => team_id,
+      "provisioningProfiles" => provisioning_profiles,
+    }
+    if ENV["IS_DEV"] == "true"
+      export_options["testFlightInternalTestingOnly"] = true
+      export_options["manageAppVersionAndBuildNumber"] = false
+    end
+    Plist::Emit.save_plist(export_options, File.expand_path("../ExportOptions.plist", __dir__))
   end
 
   lane :release do |options|
-    changelog_file = "./zh-TW.txt"
-    changelog = File.exist?(changelog_file) ? File.read(changelog_file) : "Bug fixes and improvements."
+    dev_build = ENV["IS_DEV"] == "true"
+    if dev_build
+      changelog = <<~TEXT
+        🚧 DEVELOPMENT BUILD
+        此版本為開發測試用途，功能可能尚未完成。
+
+        Branch: #{ENV.fetch("GITHUB_REF_NAME")}
+        Commit: #{ENV.fetch("GITHUB_SHA")[0, 7]}
+      TEXT
+    else
+      changelog_file = "./zh-TW.txt"
+      changelog = File.exist?(changelog_file) ? File.read(changelog_file) : "Bug fixes and improvements."
+    end
 
     api_key = connect_api_key(options)
 
@@ -97,7 +110,7 @@ platform :ios do
     }
 
     en_file = "./en-US.txt"
-    if File.exist?(en_file)
+    if !dev_build && File.exist?(en_file)
       localized_info["en-US"] = { whats_new: File.read(en_file) }
     end
 
@@ -105,7 +118,7 @@ platform :ios do
       app_identifier: APP_STORE_CONNECT_BUNDLE_IDENTIFIER,
       api_key: api_key,
       skip_submission: true,
-      notify_external_testers: true,
+      notify_external_testers: !dev_build,
       changelog: changelog,
       localized_build_info: localized_info,
     }
