@@ -34,15 +34,9 @@ permissions:
 jobs:
   prepare:
     name: Prepare
-    # Both build types read VERSION_CODE. Release the lock before platform builds.
-    concurrency:
-      group: store-cd-prepare
-      queue: max
-    if: github.ref_type == 'branch'
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.get_version.outputs.version }}
-      version_code: ${{ steps.get_version_code.outputs.version_code }}
       is_dev: ${{ steps.get_version.outputs.is_dev }}
       is_production: ${{ github.ref == 'refs/heads/production' }}
     steps:
@@ -51,9 +45,9 @@ jobs:
         id: get_version
         run: |
           IS_DEV=false
-          case "$GITHUB_EVENT_NAME:$GITHUB_REF_NAME" in
-            workflow_dispatch:main|workflow_dispatch:develop|workflow_dispatch:production) ;;
-            workflow_dispatch:*) IS_DEV=true ;;
+          case "$GITHUB_EVENT_NAME:$GITHUB_REF" in
+            workflow_dispatch:refs/heads/main|workflow_dispatch:refs/heads/develop|workflow_dispatch:refs/heads/production) ;;
+            workflow_dispatch:refs/heads/*) IS_DEV=true ;;
           esac
           echo "is_dev=$IS_DEV" >> "$GITHUB_OUTPUT"
           # Development versions are resolved on the iOS runner with App Store Connect.
@@ -61,30 +55,61 @@ jobs:
           VERSION=$(grep '^version: ' pubspec.yaml | sed 's/version: //' | cut -d'+' -f1)
           echo "version=$VERSION" >> $GITHUB_OUTPUT
           echo "Version: $VERSION"
+      - name: Aggregate changelog from merged PRs
+        if: steps.get_version.outputs.is_dev == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          RELEASE_TYPE=${{ github.ref == 'refs/heads/production' && 'stable' || 'beta' }}
+          bash "$GITHUB_WORKSPACE/.github/scripts/aggregate_changelog.sh" "$RELEASE_TYPE" changelog_aggregated.json
+      - name: Upload aggregated changelog
+        if: steps.get_version.outputs.is_dev == 'false'
+        uses: actions/upload-artifact@v4
+        with:
+          name: changelog-aggregated
+          path: changelog_aggregated.json
+
+  reserve:
+    name: Reserve build number
+    needs: prepare
+    runs-on: ubuntu-latest
+    # Only the read/modify/write of shared counters needs a lock.
+    timeout-minutes: 3
+    concurrency:
+      group: store-cd-reserve
+      queue: max
+    outputs:
+      version_code: ${{ steps.get_version_code.outputs.version_code }}
+    steps:
       - name: Get version code and reserve the next build number
         id: get_version_code
         env:
-          APP_VERSION: ${{ steps.get_version.outputs.version }}
+          APP_VERSION: ${{ needs.prepare.outputs.version }}
           GH_TOKEN: ${{ secrets.PAT_TOKEN }}
-          IS_DEV: ${{ steps.get_version.outputs.is_dev }}
+          IS_DEV: ${{ needs.prepare.outputs.is_dev }}
+          EFFECTIVE_VERSION_CODE: ${{ vars.VERSION_CODE }}
         run: |
-          # Read live after queuing. The vars context may predate another reservation.
-          STORED_VERSION_CODE=$(gh variable get VERSION_CODE --repo "$GITHUB_REPOSITORY")
-          if [[ ! "$STORED_VERSION_CODE" =~ ^[1-9][0-9]*$ ]]; then
-            echo "VERSION_CODE must be a positive integer"
+          # Read live after queuing. Only fall back to inherited configuration
+          # when the repository variable is absent, never on an API error.
+          COUNTERS=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/variables" \
+            --jq '.variables[] | select(.name == "VERSION_CODE" or .name == "DEV_VERSION_CODE") | {key: .name, value: .value}')
+          STORED_VERSION_CODE=$(jq -rs --arg fallback "$EFFECTIVE_VERSION_CODE" \
+            'from_entries.VERSION_CODE // $fallback' <<< "$COUNTERS")
+          if [[ ! "$STORED_VERSION_CODE" =~ ^[0-9]+$ ]]; then
+            echo "VERSION_CODE must contain only digits"
             exit 1
           fi
+          CURRENT=$((10#$STORED_VERSION_CODE))
 
           if [[ "$IS_DEV" == true ]]; then
             # VERSION_CODE holds the next normal build. Keep the last dev pair
             # together so a new normal build automatically restarts the suffix.
-            BASE=$((STORED_VERSION_CODE - 1))
+            BASE=$((CURRENT - 1))
             if (( BASE < 1 )); then
               echo "Reserve a normal build before creating development builds"
               exit 1
             fi
-            LAST=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/variables" \
-              --jq '.variables[] | select(.name == "DEV_VERSION_CODE") | .value')
+            LAST=$(jq -rs 'from_entries.DEV_VERSION_CODE // empty' <<< "$COUNTERS")
             SUFFIX=1
             if [[ "$LAST" =~ ^([1-9][0-9]*)[.]([1-9][0-9]*)$ ]]; then
               if (( BASH_REMATCH[1] == BASE )); then
@@ -107,7 +132,6 @@ jobs:
             exit 1
           fi
           BASE=$((10#$MAJOR * 10000 + 10#$MINOR * 100))
-          CURRENT=$((10#$STORED_VERSION_CODE))
           if (( CURRENT < BASE )); then
             CURRENT=$BASE
           fi
@@ -115,23 +139,11 @@ jobs:
           echo "version_code=$CURRENT" >> $GITHUB_OUTPUT
           gh variable set VERSION_CODE --body "$NEXT" --repo "${{ github.repository }}"
           echo "Version $APP_VERSION uses build $CURRENT; reserved $NEXT for the next run"
-      - name: Aggregate changelog from merged PRs
-        if: steps.get_version.outputs.is_dev == 'false'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          RELEASE_TYPE=${{ github.ref == 'refs/heads/production' && 'stable' || 'beta' }}
-          bash "$GITHUB_WORKSPACE/.github/scripts/aggregate_changelog.sh" "$RELEASE_TYPE" changelog_aggregated.json
-      - name: Upload aggregated changelog
-        if: steps.get_version.outputs.is_dev == 'false'
-        uses: actions/upload-artifact@v4
-        with:
-          name: changelog-aggregated
-          path: changelog_aggregated.json
+
   deploy_android:
     if: needs.prepare.outputs.is_dev == 'false'
     name: Android Play Store
-    needs: prepare
+    needs: [prepare, reserve]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
@@ -163,7 +175,7 @@ jobs:
           cache-key: 'flutter-:os:-:channel:-:version:-:arch:-:hash:'
       - name: Install Flutter dependencies
         run: flutter pub get
-      - run: flutter build appbundle --release --build-number=${{ needs.prepare.outputs.version_code }}
+      - run: flutter build appbundle --release --build-number=${{ needs.reserve.outputs.version_code }}
       - name: Setup Ruby
         uses: ruby/setup-ruby@v1
         with:
@@ -183,12 +195,12 @@ jobs:
     concurrency:
       group: store-cd-ios
       queue: max
-    needs: prepare
+    needs: [prepare, reserve]
     runs-on: [self-hosted, macOS]
     env:
       IS_DEV: ${{ needs.prepare.outputs.is_dev }}
       APP_VERSION: ${{ needs.prepare.outputs.version }}
-      BUILD_NUMBER: ${{ needs.prepare.outputs.version_code }}
+      BUILD_NUMBER: ${{ needs.reserve.outputs.version_code }}
       DEVELOPER_DIR: /Applications/Xcode-27.2.0.app/Contents/Developer
       CI_SIGNING_KEYCHAIN: ci-signing-${{ github.run_id }}-${{ github.run_attempt }}.keychain
       KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
@@ -322,7 +334,7 @@ jobs:
   deploy_windows:
     if: needs.prepare.outputs.is_dev == 'false'
     name: Windows App
-    needs: prepare
+    needs: [prepare, reserve]
     runs-on: windows-latest
     steps:
       - name: Checkout code
@@ -341,7 +353,7 @@ jobs:
       - run: flutter doctor -v
       - run: flutter pub get
       - name: Build windows
-        run: flutter build windows --release --build-number=${{ needs.prepare.outputs.version_code }}
+        run: flutter build windows --release --build-number=${{ needs.reserve.outputs.version_code }}
         env:
           # 新版 MSVC (VS18 / 14.51) 把 <experimental/coroutine> 從 warning 升成硬 error (STL1011)，
           # flutter_inappwebview_windows、gal 等 plugin 仍在使用。透過 CL 環境變數注入 silence macro，
@@ -357,8 +369,8 @@ jobs:
 
   github_release:
     name: Create GitHub Release
-    needs: [prepare, deploy_android, deploy_ios, deploy_windows]
-    if: always() && needs.prepare.result == 'success' && needs.prepare.outputs.is_dev == 'false'
+    needs: [prepare, reserve, deploy_android, deploy_windows]
+    if: needs.deploy_windows.result == 'success' && !cancelled()
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
@@ -379,8 +391,8 @@ jobs:
       - name: Create Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ needs.prepare.outputs.version }}${{ github.ref != 'refs/heads/production' && '-beta' || '' }}+${{ needs.prepare.outputs.version_code }}
-          name: v${{ needs.prepare.outputs.version }}${{ github.ref != 'refs/heads/production' && '-beta' || '' }}+${{ needs.prepare.outputs.version_code }}
+          tag_name: v${{ needs.prepare.outputs.version }}${{ github.ref != 'refs/heads/production' && '-beta' || '' }}+${{ needs.reserve.outputs.version_code }}
+          name: v${{ needs.prepare.outputs.version }}${{ github.ref != 'refs/heads/production' && '-beta' || '' }}+${{ needs.reserve.outputs.version_code }}
           target_commitish: ${{ github.sha }}
           body_path: RELEASE_NOTES_GENERATED.md
           draft: false
