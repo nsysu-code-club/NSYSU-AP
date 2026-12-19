@@ -359,7 +359,7 @@ EXTERNAL SOURCES:
     :path: ".symlinks/plugins/url_launcher_ios/ios"
 
 SPEC CHECKSUMS:
-  add_2_calendar: e626377f607d055070093cbd56abd1fafa1a02a5
+  add_2_calendar: a7585019c9875312e69412bfd168df46018994f7
   ap_common_plugin: a18dd80aaff8ce2a36e2d6c8e7e960062e390af9
   app_tracking_transparency: 3d84f147f67ca82d3c15355c36b1fa6b66ca7c92
   AppAuth: 58e37c546bb9bf2073c1392ccba8cef35ff283cb
