@@ -6,6 +6,7 @@ list(APPEND FLUTTER_PLUGIN_LIST
   desktop_webview_window
   file_saver
   file_selector_linux
+  flutter_inappwebview_linux
   printing
   url_launcher_linux
 )

@@ -27,6 +27,8 @@ categories:
 dependencies:
   - libgtk-3-0t64 | libgtk-3-0
   - libglib2.0-0t64 | libglib2.0-0
+  # desktop_webview_window uses WebKitGTK and libsoup 3 on Linux.
   - libwebkit2gtk-4.1-0
+  - libsoup-3.0-0
   - liblzma5
   - libblkid1

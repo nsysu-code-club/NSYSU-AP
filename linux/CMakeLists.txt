@@ -35,13 +35,18 @@ pkg_check_modules(GTK REQUIRED IMPORTED_TARGET gtk+-3.0)
 
 add_definitions(-DAPPLICATION_ID="${APPLICATION_ID}")
 
+# Linux uses desktop_webview_window (WebKitGTK). The mobile WebView package
+# also registers a WPE backend that Ubuntu 24.04 does not ship.
+include(filter_linux_plugins.cmake)
+
 # Application build
 add_executable(${BINARY_NAME}
   "main.cc"
   "my_application.cc"
-  "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc"
+  "${CMAKE_CURRENT_BINARY_DIR}/generated_plugin_registrant.cc"
 )
 apply_standard_settings(${BINARY_NAME})
+target_include_directories(${BINARY_NAME} PRIVATE "${FLUTTER_MANAGED_DIR}")
 target_link_libraries(${BINARY_NAME} PRIVATE flutter)
 target_link_libraries(${BINARY_NAME} PRIVATE PkgConfig::GTK)
 add_dependencies(${BINARY_NAME} flutter_assemble)
@@ -56,7 +61,7 @@ set_target_properties(${BINARY_NAME}
 
 # Generated plugin build rules, which manage building the plugins and adding
 # them to the application.
-include(flutter/generated_plugins.cmake)
+include("${CMAKE_CURRENT_BINARY_DIR}/generated_plugins.cmake")
 
 
 # === Installation ===
