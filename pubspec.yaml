@@ -45,10 +45,6 @@ dev_dependencies:
   lint: ^2.1.2
   git_hooks: ^1.0.2
 
-dependency_overrides:
-  google_sign_in: 6.2.1
-  google_sign_in_ios: 5.7.6
-
 flutter:
 
   config:
