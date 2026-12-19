@@ -31,14 +31,13 @@ permissions:
   actions: write
   pull-requests: read
 
-# Serialize manual builds across branches so reservations and uploads stay in order.
-concurrency:
-  group: store-cd-${{ github.event_name == 'workflow_dispatch' && 'manual' || github.run_id }}
-  queue: max
-
 jobs:
   prepare:
     name: Prepare
+    # Both build types read VERSION_CODE. Release the lock before platform builds.
+    concurrency:
+      group: store-cd-prepare
+      queue: max
     if: github.ref_type == 'branch'
     runs-on: ubuntu-latest
     outputs:
@@ -48,7 +47,7 @@ jobs:
       is_production: ${{ github.ref == 'refs/heads/production' }}
     steps:
       - uses: actions/checkout@v4
-      - name: Get version from pubspec.yaml
+      - name: Select build type and read app version
         id: get_version
         run: |
           IS_DEV=false
@@ -57,11 +56,9 @@ jobs:
             workflow_dispatch:*) IS_DEV=true ;;
           esac
           echo "is_dev=$IS_DEV" >> "$GITHUB_OUTPUT"
-          if [[ "$IS_DEV" == true ]]; then
-            VERSION=99.0.0
-          else
-            VERSION=$(grep '^version: ' pubspec.yaml | sed 's/version: //' | cut -d'+' -f1)
-          fi
+          # Development versions are resolved on the iOS runner with App Store Connect.
+          if [[ "$IS_DEV" == true ]]; then exit 0; fi
+          VERSION=$(grep '^version: ' pubspec.yaml | sed 's/version: //' | cut -d'+' -f1)
           echo "version=$VERSION" >> $GITHUB_OUTPUT
           echo "Version: $VERSION"
       - name: Get version code and reserve the next build number
@@ -70,20 +67,37 @@ jobs:
           APP_VERSION: ${{ steps.get_version.outputs.version }}
           GH_TOKEN: ${{ secrets.PAT_TOKEN }}
           IS_DEV: ${{ steps.get_version.outputs.is_dev }}
-          STORED_VERSION_CODE: ${{ vars.VERSION_CODE }}
         run: |
+          # Read live after queuing. The vars context may predate another reservation.
+          STORED_VERSION_CODE=$(gh variable get VERSION_CODE --repo "$GITHUB_REPOSITORY")
+          if [[ ! "$STORED_VERSION_CODE" =~ ^[1-9][0-9]*$ ]]; then
+            echo "VERSION_CODE must be a positive integer"
+            exit 1
+          fi
+
           if [[ "$IS_DEV" == true ]]; then
-            # Read live after queuing. Repository vars in the workflow context can be stale.
-            CURRENT=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/variables" \
+            # VERSION_CODE holds the next normal build. Keep the last dev pair
+            # together so a new normal build automatically restarts the suffix.
+            BASE=$((STORED_VERSION_CODE - 1))
+            if (( BASE < 1 )); then
+              echo "Reserve a normal build before creating development builds"
+              exit 1
+            fi
+            LAST=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/variables" \
               --jq '.variables[] | select(.name == "DEV_VERSION_CODE") | .value')
-            CURRENT=${CURRENT:-1}
-            if [[ ! "$CURRENT" =~ ^[1-9][0-9]*$ ]]; then
+            SUFFIX=1
+            if [[ "$LAST" =~ ^([1-9][0-9]*)[.]([1-9][0-9]*)$ ]]; then
+              if (( BASH_REMATCH[1] == BASE )); then
+                SUFFIX=$((BASH_REMATCH[2] + 1))
+              fi
+            elif [[ -n "$LAST" && ! "$LAST" =~ ^[1-9][0-9]*$ ]]; then
               echo "Invalid DEV_VERSION_CODE"
               exit 1
             fi
-            gh variable set DEV_VERSION_CODE --body "$((CURRENT + 1))" --repo "$GITHUB_REPOSITORY"
+            CURRENT="$BASE.$SUFFIX"
+            gh variable set DEV_VERSION_CODE --body "$CURRENT" --repo "$GITHUB_REPOSITORY"
             echo "version_code=$CURRENT" >> "$GITHUB_OUTPUT"
-            echo "Development build $APP_VERSION ($CURRENT)"
+            echo "Reserved development build number $CURRENT"
             exit 0
           fi
 
@@ -92,11 +106,6 @@ jobs:
             echo "Invalid app version: $APP_VERSION"
             exit 1
           fi
-          if [[ ! "$STORED_VERSION_CODE" =~ ^[0-9]+$ ]]; then
-            echo "VERSION_CODE must be a positive integer"
-            exit 1
-          fi
-
           BASE=$((10#$MAJOR * 10000 + 10#$MINOR * 100))
           CURRENT=$((10#$STORED_VERSION_CODE))
           if (( CURRENT < BASE )); then
@@ -170,10 +179,16 @@ jobs:
 
   deploy_ios:
     name: iOS Deploy TestFlight
+    # Keep iOS uploads ordered without blocking Android, Windows or preparation.
+    concurrency:
+      group: store-cd-ios
+      queue: max
     needs: prepare
     runs-on: [self-hosted, macOS]
     env:
       IS_DEV: ${{ needs.prepare.outputs.is_dev }}
+      APP_VERSION: ${{ needs.prepare.outputs.version }}
+      BUILD_NUMBER: ${{ needs.prepare.outputs.version_code }}
       DEVELOPER_DIR: /Applications/Xcode-27.2.0.app/Contents/Developer
       CI_SIGNING_KEYCHAIN: ci-signing-${{ github.run_id }}-${{ github.run_attempt }}.keychain
       KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
@@ -226,6 +241,12 @@ jobs:
         run: |
           umask 077
           printf '%s' "${APP_STORE_CONNECT_API_KEY_BASE64:?Missing App Store Connect API key}" | base64 --decode > ios/AuthKey.p8
+      - name: Resolve development version from App Store Connect
+        if: needs.prepare.outputs.is_dev == 'true'
+        working-directory: ./ios
+        env:
+          APP_STORE_CONNECT_BUNDLE_IDENTIFIER: ${{ secrets.APP_STORE_CONNECT_BUNDLE_IDENTIFIER }}
+        run: bundle exec fastlane ios development_version key_id:"$KEY_ID" issuer_id:"$ISSUER_ID"
       - name: Save runner keychain settings
         run: |
           ruby -rjson -ropen3 -rshellwords <<'RUBY'
@@ -261,10 +282,8 @@ jobs:
         env:
           BUNDLE_GEMFILE: ${{ github.workspace }}/Gemfile
       - name: Build iOS IPA
-        run: bundle exec flutter build ipa --release --build-name="$APP_VERSION" --build-number="$BUILD_NUMBER" --export-options-plist=ios/ExportOptions.plist
+        run: bundle exec flutter build ipa --release --build-name="${APP_VERSION:?Missing iOS version}" --build-number="$BUILD_NUMBER" --export-options-plist=ios/ExportOptions.plist
         env:
-          APP_VERSION: ${{ needs.prepare.outputs.version }}
-          BUILD_NUMBER: ${{ needs.prepare.outputs.version_code }}
           BUNDLE_GEMFILE: ${{ github.workspace }}/Gemfile
       - name: Zip dSYM
         run: zip Runner.app.dSYM.zip -r ../archive/Runner.xcarchive/dSYMs/
@@ -273,8 +292,6 @@ jobs:
         run: bundle exec fastlane ios release key_id:"$KEY_ID" issuer_id:"$ISSUER_ID" app_version:"$APP_VERSION" build_number:"$BUILD_NUMBER"
         working-directory: ./ios
         env:
-          APP_VERSION: ${{ needs.prepare.outputs.version }}
-          BUILD_NUMBER: ${{ needs.prepare.outputs.version_code }}
           APP_STORE_CONNECT_TEAM_ID: '${{ secrets.APP_STORE_CONNECT_TEAM_ID }}'
           APP_STORE_CONNECT_APPLE_ID: '${{ secrets.APP_STORE_CONNECT_APPLE_ID }}'
           APP_STORE_CONNECT_BUNDLE_IDENTIFIER: '${{ secrets.APP_STORE_CONNECT_BUNDLE_IDENTIFIER }}'

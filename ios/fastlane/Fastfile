@@ -16,6 +16,33 @@ platform :ios do
     )
   end
 
+  lane :development_version do |options|
+    connect_api_key(options)
+    app = Spaceship::ConnectAPI::App.find(ENV.fetch("APP_STORE_CONNECT_BUNDLE_IDENTIFIER"))
+    UI.user_error!("App not found in App Store Connect") unless app
+
+    # Approved versions can be closed to uploads before they go live.
+    approved_states = %w[
+      ACCEPTED PENDING_APPLE_RELEASE PENDING_DEVELOPER_RELEASE
+      PROCESSING_FOR_DISTRIBUTION READY_FOR_DISTRIBUTION REPLACED_WITH_NEW_VERSION
+    ]
+    versions = app.get_app_store_versions(filter: { platform: "IOS" }, includes: nil)
+    latest = versions.filter_map do |version|
+      next unless approved_states.include?(version.app_version_state)
+
+      value = version.version_string
+      UI.user_error!("Invalid approved iOS version: #{value}") unless value.match?(/\A[0-9]+(?:\.[0-9]+){0,2}\z/)
+      major, minor, patch = value.split(".").map(&:to_i)
+      [major, minor || 0, patch || 0]
+    end.max
+    UI.user_error!("No approved iOS version found in App Store Connect") unless latest
+
+    major, minor, patch = latest
+    development_version = "#{major}.#{minor}.#{patch + 1}"
+    UI.message("Latest approved iOS version: #{latest.join('.')} -> development: #{development_version}")
+    File.open(ENV.fetch("GITHUB_ENV"), "a") { |file| file.puts("APP_VERSION=#{development_version}") }
+  end
+
   lane :signing do |options|
     team_id = ENV.fetch("DEVELOPER_PORTAL_TEAM_ID")
     keychain_name = ENV.fetch("CI_SIGNING_KEYCHAIN")

@@ -49,7 +49,11 @@ Future<void> main(List<String> args) async {
   await ApCommonPlugin.configure(appGroupId: 'group.com.nsysu.ap');
 
   final PackageInfo packageInfo = await PackageInfo.fromPlatform();
-  final int? currentBuild = int.tryParse(packageInfo.buildNumber);
+  // Ignore the TestFlight suffix when comparing migration versions.
+  final String buildNumber = packageInfo.buildNumber;
+  final int? currentBuild = int.tryParse(
+    Platform.isIOS ? buildNumber.split('.').first : buildNumber,
+  );
   if (currentBuild == null) {
     throw StateError('App build number must be an integer');
   }
