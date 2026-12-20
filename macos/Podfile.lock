@@ -5,9 +5,15 @@ PODS:
   - AppAuth/Core (1.7.5)
   - AppAuth/ExternalUserAgent (1.7.5):
     - AppAuth/Core
+  - AppCheckCore (11.3.2):
+    - GoogleUtilities/Environment (~> 8.0)
+    - GoogleUtilities/UserDefaults (~> 8.0)
+    - PromisesObjC (~> 2.4)
+    - PromisesSwift (~> 2.4)
+    - RecaptchaInterop (~> 101.0)
   - desktop_webview_window (0.0.1):
     - FlutterMacOS
-  - file_saver (0.0.1):
+  - file_saver (0.3.1):
     - FlutterMacOS
   - file_selector_macos (0.0.1):
     - FlutterMacOS
@@ -22,24 +28,24 @@ PODS:
   - Firebase/RemoteConfig (12.19.3):
     - Firebase/CoreOnly
     - FirebaseRemoteConfig (~> 12.19.0)
-  - firebase_analytics (12.6.1):
+  - firebase_analytics (13.2.0):
     - firebase_core
     - FirebaseAnalytics (~> 12.19.0)
     - FlutterMacOS
-  - firebase_core (4.15.2):
+  - firebase_core (5.3.0):
     - Firebase/CoreOnly (~> 12.19.3)
     - FlutterMacOS
-  - firebase_crashlytics (5.4.1):
+  - firebase_crashlytics (6.2.0):
     - Firebase/CoreOnly (~> 12.19.3)
     - Firebase/Crashlytics (~> 12.19.3)
     - firebase_core
     - FlutterMacOS
-  - firebase_messaging (16.7.1):
+  - firebase_messaging (17.2.0):
     - Firebase/CoreOnly (~> 12.19.3)
     - Firebase/Messaging (~> 12.19.3)
     - firebase_core
     - FlutterMacOS
-  - firebase_remote_config (6.7.1):
+  - firebase_remote_config (7.2.0):
     - Firebase/CoreOnly (~> 12.19.3)
     - Firebase/RemoteConfig (~> 12.19.3)
     - firebase_core
@@ -120,14 +126,14 @@ PODS:
   - flutter_local_notifications (0.0.1):
     - FlutterMacOS
   - FlutterMacOS (1.0.0)
-  - gal (1.0.0):
+  - gal (3.0.2):
     - Flutter
     - FlutterMacOS
   - google_sign_in_ios (0.0.1):
     - AppAuth (>= 1.7.4)
     - Flutter
     - FlutterMacOS
-    - GoogleSignIn (~> 7.1)
+    - GoogleSignIn (~> 8.0)
     - GTMSessionFetcher (>= 3.4.0)
   - GoogleAppMeasurement/Core (12.19.0):
     - GoogleUtilities/AppDelegateSwizzler (~> 8.1)
@@ -154,8 +160,9 @@ PODS:
   - GoogleDataTransport (10.1.1):
     - nanopb (~> 3.30910.0)
     - PromisesObjC (~> 2.4)
-  - GoogleSignIn (7.1.0):
+  - GoogleSignIn (8.0.0):
     - AppAuth (< 2.0, >= 1.7.3)
+    - AppCheckCore (~> 11.0)
     - GTMAppAuth (< 5.0, >= 4.1.1)
     - GTMSessionFetcher/Core (~> 3.3)
   - GoogleUtilities/AppDelegateSwizzler (8.1.5):
@@ -214,6 +221,7 @@ PODS:
     - Flutter
     - FlutterMacOS
   - sign_in_with_apple (0.0.1):
+    - Flutter
     - FlutterMacOS
   - sqflite_darwin (0.0.4):
     - Flutter
@@ -240,13 +248,14 @@ DEPENDENCIES:
   - printing (from `Flutter/ephemeral/.symlinks/plugins/printing/macos`)
   - share_plus (from `Flutter/ephemeral/.symlinks/plugins/share_plus/macos`)
   - shared_preferences_foundation (from `Flutter/ephemeral/.symlinks/plugins/shared_preferences_foundation/darwin`)
-  - sign_in_with_apple (from `Flutter/ephemeral/.symlinks/plugins/sign_in_with_apple/macos`)
+  - sign_in_with_apple (from `Flutter/ephemeral/.symlinks/plugins/sign_in_with_apple/darwin`)
   - sqflite_darwin (from `Flutter/ephemeral/.symlinks/plugins/sqflite_darwin/darwin`)
   - url_launcher_macos (from `Flutter/ephemeral/.symlinks/plugins/url_launcher_macos/macos`)
 
 SPEC REPOS:
   trunk:
     - AppAuth
+    - AppCheckCore
     - Firebase
     - FirebaseABTesting
     - FirebaseAnalytics
@@ -309,7 +318,7 @@ EXTERNAL SOURCES:
   shared_preferences_foundation:
     :path: Flutter/ephemeral/.symlinks/plugins/shared_preferences_foundation/darwin
   sign_in_with_apple:
-    :path: Flutter/ephemeral/.symlinks/plugins/sign_in_with_apple/macos
+    :path: Flutter/ephemeral/.symlinks/plugins/sign_in_with_apple/darwin
   sqflite_darwin:
     :path: Flutter/ephemeral/.symlinks/plugins/sqflite_darwin/darwin
   url_launcher_macos:
@@ -317,15 +326,16 @@ EXTERNAL SOURCES:
 
 SPEC CHECKSUMS:
   AppAuth: 7096ba7b9e9ec525036c79c633d4e796d4c02489
+  AppCheckCore: be8fce5469f68d7f6a29aa94b25f097409ff7fdc
   desktop_webview_window: 07ec5b575166556b3b9c96c5b7c962b2c044b452
-  file_saver: e35bd97de451dde55ff8c38862ed7ad0f3418d0f
+  file_saver: 0b49fcd0f67d6e24737b757ee1eb1d3d8ca392fb
   file_selector_macos: 9e9e068e90ebee155097d00e89ae91edb2374db7
   Firebase: e3c5ab38229ae085490d02398d97b9f5374bbe6e
-  firebase_analytics: 774eb58d0fa8863d648b04c8df56712cce5a4406
-  firebase_core: 5485e8b7b603b68dc2ea8137f392820ba7550274
-  firebase_crashlytics: e66b2223bd7c7d895b8153edff7cc911ceef5dea
-  firebase_messaging: e38ff1fabf0861df7525c56cf43d6780031c86f5
-  firebase_remote_config: 256e4692145c398195d8f33a12c7978125191bde
+  firebase_analytics: 332f3a8415a3d7c088a7f2f150dec9057b72e8cd
+  firebase_core: 9b833fabd69ee50945321a8e3f853300ed2e55f9
+  firebase_crashlytics: 104115849e40a9e761806b4f984a7b0314533249
+  firebase_messaging: 4bc6fd594a15435ddbcb86adbfff906795b6edf7
+  firebase_remote_config: 610e2d7bdbfc5843649452612624b420265347b6
   FirebaseABTesting: 3f0f330ed5e19323fe512006d62a38399a7de7c1
   FirebaseAnalytics: e9f8c369447e453da23f0455a06e4910bad10de0
   FirebaseCore: ab948de5d99e69aeed3cd6f5ace263ce795b2559
@@ -338,14 +348,14 @@ SPEC CHECKSUMS:
   FirebaseRemoteConfigInterop: 90659b3cac8f6de884f2d930fbdbeb711533e142
   FirebaseSessions: 39bcaa7c16b5d8b91d58f495f29ce2988d2f915c
   FirebaseSharedSwift: c91f36aeaa566e12b682caacc40d34c8303c3124
-  flutter_inappwebview_macos: c2d68649f9f8f1831bfcd98d73fd6256366d9d1d
-  flutter_local_notifications: 7e5a17a1dbc00d83dc10d43c2c4c05f2ceed233c
-  FlutterMacOS: d0db08ddef1a9af05a5ec4b724367152bb0500b1
-  gal: baecd024ebfd13c441269ca7404792a7152fde89
-  google_sign_in_ios: 0ab078e60da6dfe23cbc55c83502b52bba1aad63
+  flutter_inappwebview_macos: e69b76dd5c46a6d9471f195f3d8d36f11b3ab7a4
+  flutter_local_notifications: 1fc7ffb10a83d6a2eeeeddb152d43f1944b0aad0
+  FlutterMacOS: c232990155153907050900a2e175c7773903ba4e
+  gal: 4496df24182942847dc02a746898630bd2d49c2e
+  google_sign_in_ios: b48bb9af78576358a168361173155596c845f0b9
   GoogleAppMeasurement: f2f676480e4c97936df934aa181bc29caea46975
   GoogleDataTransport: a24e58982ab3ba2f64d79613e027fe7f57e88539
-  GoogleSignIn: 4ac041cf807e78942e3c0863775a98ee8c8e0f7c
+  GoogleSignIn: e6b83a7093495f8ba4b7547460485f1e308c8df5
   GoogleUtilities: 7dc09b3fa9ecb5c2298b952313d14628b61b9da3
   GTMAppAuth: 4a3fbbb34098b327feaa51cfbf98b0b12f6892e7
   GTMSessionFetcher: 5aea5ba6bd522a239e236100971f10cb71b96ab6
@@ -358,7 +368,7 @@ SPEC CHECKSUMS:
   PromisesSwift: 217dea0fd5d2ad65222a109c48698add13cc1c5b
   share_plus: 510bf0af1a42cd602274b4629920c9649c52f4cc
   shared_preferences_foundation: 7036424c3d8ec98dfe75ff1667cb0cd531ec82bb
-  sign_in_with_apple: 6673c03c9e3643f6c8d33601943fbfa9ae99f94e
+  sign_in_with_apple: 5e34677a4e74c5f42760f41b3bbe05343e84d171
   sqflite_darwin: 20b2a3a3b70e43edae938624ce550a3cbf66a3d0
   url_launcher_macos: f87a979182d112f911de6820aefddaf56ee9fbfd
 

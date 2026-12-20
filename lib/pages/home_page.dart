@@ -28,6 +28,11 @@ import 'package:nsysu_crawler/nsysu_crawler.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 class HomePage extends StatefulWidget {
+  static bool get supportsAnnouncementReview =>
+      kIsWeb ||
+      (defaultTargetPlatform != TargetPlatform.windows &&
+          defaultTargetPlatform != TargetPlatform.linux);
+
   static const String routerName = '/home';
 
   @override
@@ -116,34 +121,36 @@ class HomePageState extends State<HomePage> {
       title: app.appName,
       content: content,
       actions: <Widget>[
-        IconButton(
-          icon: const Icon(Icons.post_add),
-          tooltip: ap.announcementReviewSystem,
-          onPressed: () async {
-            AnnouncementHelper.instance.organization = 'nsysu';
-            AnnouncementHelper.instance.appleBundleId = 'com.nsysu.ap';
-            ApUtils.pushCupertinoStyle(
-              context,
-              const AnnouncementHomePage(
-                organizationDomain: '@g-mail.nsysu.edu.tw',
-              ),
-            );
-            if (FirebaseMessagingUtils.isSupported) {
-              try {
-                final FirebaseMessaging messaging = FirebaseMessaging.instance;
-                final NotificationSettings settings = await messaging
-                    .getNotificationSettings();
-                if (settings.authorizationStatus ==
-                        AuthorizationStatus.authorized ||
-                    settings.authorizationStatus ==
-                        AuthorizationStatus.provisional) {
-                  final String? token = await messaging.getToken();
-                  AnnouncementHelper.instance.fcmToken = token;
-                }
-              } catch (_) {}
-            }
-          },
-        ),
+        if (HomePage.supportsAnnouncementReview)
+          IconButton(
+            icon: const Icon(Icons.post_add),
+            tooltip: ap.announcementReviewSystem,
+            onPressed: () async {
+              AnnouncementHelper.instance.organization = 'nsysu';
+              AnnouncementHelper.instance.appleBundleId = 'com.nsysu.ap';
+              ApUtils.pushCupertinoStyle(
+                context,
+                const AnnouncementHomePage(
+                  organizationDomain: '@g-mail.nsysu.edu.tw',
+                ),
+              );
+              if (FirebaseMessagingUtils.isSupported) {
+                try {
+                  final FirebaseMessaging messaging =
+                      FirebaseMessaging.instance;
+                  final NotificationSettings settings = await messaging
+                      .getNotificationSettings();
+                  if (settings.authorizationStatus ==
+                          AuthorizationStatus.authorized ||
+                      settings.authorizationStatus ==
+                          AuthorizationStatus.provisional) {
+                    final String? token = await messaging.getToken();
+                    AnnouncementHelper.instance.fcmToken = token;
+                  }
+                } catch (_) {}
+              }
+            },
+          ),
       ],
       onImageTapped: (Announcement announcement) {
         ApUtils.pushCupertinoStyle(

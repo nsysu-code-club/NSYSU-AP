@@ -24,5 +24,9 @@
 	<true/>
 	<key>com.apple.security.print</key>
 	<true/>
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)com.google.GIDSignIn</string>
+	</array>
 </dict>
 </plist>

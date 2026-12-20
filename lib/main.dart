@@ -7,10 +7,8 @@ import 'package:ap_common_plugin/ap_common_plugin.dart';
 import 'package:desktop_webview_window/desktop_webview_window.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:google_sign_in_dartio/google_sign_in_dartio.dart';
 import 'package:nsysu_ap/app.dart';
 import 'package:nsysu_ap/config/constants.dart';
-import 'package:nsysu_ap/config/sdk_constants.dart';
 import 'package:nsysu_ap/firebase_options.dart';
 import 'package:nsysu_ap/utils/crawler_bootstrap.dart';
 import 'package:nsysu_ap/utils/preference_migrations.dart';
@@ -67,11 +65,6 @@ Future<void> main(List<String> args) async {
     if (FirebasePerformancesUtils.isSupported) {
       await FirebasePerformance.instance.setPerformanceCollectionEnabled(false);
     }
-  }
-  if (!kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux)) {
-    GoogleSignInDart.register(
-      clientId: SdkConstants.googleSignInDesktopClientId,
-    );
   }
 
   if (!kDebugMode && FirebaseCrashlyticsUtils.isSupported) {
