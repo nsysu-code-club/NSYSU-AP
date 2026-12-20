@@ -19,18 +19,16 @@
 
 ### iOS / macOS 工具鏈
 
-iOS 與 macOS 的 CocoaPods 由根目錄的 `Gemfile`／`Gemfile.lock` 固定為 **1.17.0**。在專案根目錄透過 Bundler 啟動 Flutter，讓 Flutter 呼叫的 `pod` 使用固定版本：
+iOS 使用 Swift Package Manager。執行 `fvm flutter pub get` 後，以 `fvm flutter build ios --simulator --debug --no-pub` 驗證。完全移除 CocoaPods 需要所有 iOS 外掛都支援 Swift Package Manager，包括新版的 `ap_common_plugin`。
+
+macOS 同樣使用 Swift Package Manager。請先確認所有 macOS 外掛都支援 SwiftPM，再從專案根目錄執行以下指令。若 Flutter 重新產生 `macos/Podfile`，請檢查 `pubspec.lock` 中的外掛版本。
 
 ```bash
-export PATH="/opt/homebrew/opt/ruby/bin:$PATH" # Apple Silicon / Homebrew Ruby
-export BUNDLE_GEMFILE="$PWD/Gemfile"
-bundle config set --local path vendor/bundle
-bundle install
-bundle exec pod --version # 1.17.0
-bundle exec fvm flutter run -d macos
+fvm flutter pub get
+fvm flutter build macos --debug --no-pub
 ```
 
-iOS 同樣使用 `bundle exec fvm flutter build ios`。直接執行 `fvm flutter` 仍會使用環境中的 CocoaPods；`Podfile.lock` 的 `COCOAPODS` 欄位不會替你切換工具版本。執行既有的 Fastlane 流程時，請另外指定平台的 `BUNDLE_GEMFILE`（例如 `"$PWD/ios/Gemfile"`）。
+使用 Xcode 時請開啟 `macos/Runner.xcworkspace`。執行 Fastlane 時，請指定對應平台的 `BUNDLE_GEMFILE`，例如 `"$PWD/macos/Gemfile"`。
 
 第一次設定本機開發環境時，建議安裝專案提供的 pre-commit hook：
 

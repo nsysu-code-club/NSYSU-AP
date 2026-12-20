@@ -17,8 +17,6 @@ on:
       - 'packages/nsysu_crawler/**'
       - 'pubspec.yaml'
       - 'pubspec.lock'
-      - 'Gemfile'
-      - 'Gemfile.lock'
       - 'android/**'
       - 'ios/**'
       - 'macos/**'
@@ -38,8 +36,6 @@ on:
       - 'packages/nsysu_crawler/**'
       - 'pubspec.yaml'
       - 'pubspec.lock'
-      - 'Gemfile'
-      - 'Gemfile.lock'
       - 'android/**'
       - 'ios/**'
       - 'macos/**'
@@ -156,7 +152,6 @@ jobs:
     needs: analyze_and_test
     runs-on: [self-hosted, macOS]
     env:
-      BUNDLE_GEMFILE: ${{ github.workspace }}/Gemfile
       DEVELOPER_DIR: /Applications/Xcode-27.2.0.app/Contents/Developer
     steps:
       - name: Checkout code
@@ -191,15 +186,8 @@ jobs:
       - name: Flutter Initialize
         run: flutter doctor -v
       - run: flutter pub get
-      - name: Setup Ruby
-        run: echo "/opt/homebrew/opt/ruby/bin" >> "$GITHUB_PATH"
-      - name: Install CocoaPods
-        run: |
-          bundle config set --local path vendor/bundle
-          bundle install
-          bundle exec pod --version
       - name: Build iOS
-        run: bundle exec flutter build ios --release --no-codesign
+        run: flutter build ios --release --no-codesign
 
   build_windows:
     if: github.event_name != 'schedule'

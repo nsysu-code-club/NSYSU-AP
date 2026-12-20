@@ -214,16 +214,7 @@ jobs:
           printf '%s\n' "${MATCH_GIT_PRIVATE_KEY:?Missing MATCH_GIT_PRIVATE_KEY secret}" > "$MATCH_GIT_PRIVATE_KEY_PATH"
           unset MATCH_GIT_PRIVATE_KEY
           bundle exec fastlane ios signing key_id:"$KEY_ID" issuer_id:"$ISSUER_ID"
-      - name: Install CocoaPods
-        run: |
-          bundle config set --local path vendor/bundle
-          bundle install
-          bundle exec pod --version
-        env:
-          BUNDLE_GEMFILE: ${{ github.workspace }}/Gemfile
-      - run: bundle exec flutter build ipa --release --build-number=${{ needs.prepare.outputs.version_code }} --export-options-plist=ios/ExportOptions.plist
-        env:
-          BUNDLE_GEMFILE: ${{ github.workspace }}/Gemfile
+      - run: flutter build ipa --release --build-number=${{ needs.prepare.outputs.version_code }} --export-options-plist=ios/ExportOptions.plist
       - name: Zip dSYM
         run: zip Runner.app.dSYM.zip -r ../archive/Runner.xcarchive/dSYMs/
         working-directory: ./build/ios/ipa
