@@ -15,7 +15,7 @@
 - [ ] Linux
 
 ## 開發環境
- - Flutter 穩定版本 v3.44.8
+ - Flutter 穩定版本 v3.47.9
 
 ### iOS / macOS 工具鏈
 
