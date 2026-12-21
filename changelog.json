@@ -1,4 +1,17 @@
 {
+  "20102": {
+    "version": "2.1.2",
+    "visible": true,
+    "date": "2026/12/14",
+    "zh-TW": [
+      "更新公告系統，改用新版服務載入公告及上傳封面圖片",
+      "修正公告系統在 Google 登入逾時後無法自動重新登入的問題"
+    ],
+    "en-US": [
+      "Use the new announcement service to load announcements and upload cover images.",
+      "Fix automatic sign-in to the announcement system after a Google session expires."
+    ]
+  },
   "20101": {
     "version": "2.1.1",
     "visible": true,
