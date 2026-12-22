@@ -110,6 +110,21 @@ class AppLocalizationsJa extends AppLocalizations with BaseTranslations<AppLocal
 	@override String get openingBrowserTitle => '外部サイトを開く';
 	@override String get visitingUnSafeLink => '安全でないリンクです。URLが正しいか確認してください';
 	@override late final _AppLocalizationsEnrollCertificateJa enrollCertificate = _AppLocalizationsEnrollCertificateJa._(_root);
+	@override String get calendarSortAscending => '日時：近い順';
+	@override String get calendarSortDescending => '日時：遠い順';
+	@override String get calendarNextPage => '次へ';
+	@override String get calendarPreviousPage => '前へ';
+	@override String get calendarEventIsEmpty => 'イベント情報はありません';
+	@override String calendarPageFormat({required Object total, required Object current}) => '${total} ページ中 ${current} ページ目';
+	@override String calendarEventCounts({required Object allEvents}) => '全 ${allEvents} 件のキャンパススケジュール';
+	@override String get calendarSearchBarHint => 'イベント名で検索';
+	@override String get calendarSelcrsPrefix => '履修登録日程';
+	@override String get calendarCourseSelectionPrefix => '【履修登録】';
+	@override String get calendarCourseSelectionPeriod => '履修登録期間：';
+	@override String calendarCourseSelectionStartSuffix({required Object time}) => ' (${time}開始)';
+	@override String get calendarFilterDate => '日付範囲で絞り込む';
+	@override String get calendarClearDateFilter => '日付フィルターをクリア';
+	@override String get calendarUnknownSummaryOrTime => '不明';
 }
 
 // Path: enrollCertificate
@@ -239,6 +254,21 @@ extension on AppLocalizationsJa {
 			'enrollCertificate.registrationRequired' => '大学から在学証明書が発行されませんでした。学籍登録システムで必要事項を確認・入力してから再取得してください。',
 			'enrollCertificate.registrationSessionUnavailable' => '以前の学籍登録セッションを安全に削除できませんでした。アカウントを保護するため、このページを閉じて再試行するか、外部ブラウザーを使用してください。',
 			'enrollCertificate.registrationComplete' => '入力を完了して再取得',
+			'calendarSortAscending' => '日時：近い順',
+			'calendarSortDescending' => '日時：遠い順',
+			'calendarNextPage' => '次へ',
+			'calendarPreviousPage' => '前へ',
+			'calendarEventIsEmpty' => 'イベント情報はありません',
+			'calendarPageFormat' => ({required Object total, required Object current}) => '${total} ページ中 ${current} ページ目',
+			'calendarEventCounts' => ({required Object allEvents}) => '全 ${allEvents} 件のキャンパススケジュール',
+			'calendarSearchBarHint' => 'イベント名で検索',
+			'calendarSelcrsPrefix' => '履修登録日程',
+			'calendarCourseSelectionPrefix' => '【履修登録】',
+			'calendarCourseSelectionPeriod' => '履修登録期間：',
+			'calendarCourseSelectionStartSuffix' => ({required Object time}) => ' (${time}開始)',
+			'calendarFilterDate' => '日付範囲で絞り込む',
+			'calendarClearDateFilter' => '日付フィルターをクリア',
+			'calendarUnknownSummaryOrTime' => '不明',
 			_ => null,
 		};
 	}
