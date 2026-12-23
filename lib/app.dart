@@ -13,16 +13,23 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:nsysu_ap/config/constants.dart';
 import 'package:nsysu_ap/pages/graduation_report_page.dart';
 import 'package:nsysu_ap/pages/home_page.dart';
+import 'package:nsysu_ap/pages/login/login_page.dart';
 import 'package:nsysu_ap/pages/setting_page.dart';
 import 'package:nsysu_ap/pages/study/course_page.dart';
 import 'package:nsysu_ap/pages/study/score_page.dart';
 import 'package:nsysu_ap/utils/account_course_cache.dart';
 import 'package:nsysu_ap/utils/app_locale_controller.dart';
 import 'package:nsysu_ap/utils/app_localizations.dart';
+import 'package:nsysu_ap/utils/enroll_certificate/enroll_certificate_cache.dart';
+import 'package:nsysu_ap/utils/enroll_certificate/enrollment_certificate_session.dart';
+import 'package:nsysu_ap/utils/enroll_certificate/registration_cookie_store.dart';
 import 'package:nsysu_ap/utils/school_login_session.dart';
+import 'package:nsysu_ap/widgets/automatic_school_login.dart';
 import 'package:nsysu_ap/widgets/locale_initialization_gate.dart';
 import 'package:nsysu_ap/widgets/school_login_progress_banner.dart';
 import 'package:nsysu_ap/widgets/share_data_widget.dart';
+import 'package:nsysu_crawler/nsysu_crawler.dart'
+    show GraduationHelper, TuitionHelper;
 
 class MyApp extends StatefulWidget {
   const MyApp({super.key});
@@ -44,17 +51,36 @@ class MyAppState extends State<MyApp> with WidgetsBindingObserver {
 
   Locale? locale;
 
+  // Toast needs a context below the Navigator's Overlay.
+  final GlobalKey _initialRouteKey = GlobalKey();
   late final SchoolLoginSession loginSession;
 
   bool get isLogin => loginSession.isAuthenticated;
   UserInfo? get userInfo => loginSession.profile;
+
+  Future<void> _clearAccountData(String previousAccount) async {
+    final Future<void> stopped = EnrollmentCertificateSession.cancelAll();
+    await Future.wait<void>(<Future<void>>[
+      AccountCourseCache.clear(NotificationUtil.instance),
+      stopped.whenComplete(() async {
+        await RegistrationCookieStore.clear();
+        if (previousAccount.isNotEmpty) {
+          await EnrollCertificateCache(username: previousAccount).clear();
+        }
+      }),
+      Future<void>.sync(GraduationHelper.instance.logout),
+      Future<void>.sync(TuitionHelper.instance.logout),
+    ]);
+  }
 
   @override
   void initState() {
     super.initState();
     loginSession = SchoolLoginSession(
       PreferenceUtil.instance,
-      adoptLegacyCourses: AccountCourseCache.adoptLegacy,
+      clearAccountData: _clearAccountData,
+      onProfileResult: _handleProfileResult,
+      onAuthenticated: AccountCourseCache.refreshToday,
     )..addListener(update);
     _analytics = FirebaseUtils.init();
     _localeController = AppLocaleController();
@@ -184,12 +210,18 @@ class MyAppState extends State<MyApp> with WidgetsBindingObserver {
               builder: (BuildContext context, Widget? navigator) =>
                   SchoolLoginProgressBanner(
                     progress: loginSession.progress,
+                    failure: loginSession.restoreFailure,
+                    onDismiss: loginSession.dismissRestoreFailure,
+                    onAction: _retryLogin,
                     child: navigator!,
                   ),
               debugShowCheckedModeBanner: false,
               routes: <String, WidgetBuilder>{
                 Navigator.defaultRouteName: (BuildContext context) =>
-                    HomePage(),
+                    AutomaticSchoolLogin(
+                      key: _initialRouteKey,
+                      child: HomePage(),
+                    ),
                 HomePage.routerName: (BuildContext context) => HomePage(),
                 CoursePage.routerName: (BuildContext context) => CoursePage(),
                 ScorePage.routerName: (BuildContext context) => ScorePage(),
@@ -240,20 +272,30 @@ class MyAppState extends State<MyApp> with WidgetsBindingObserver {
     _updateLocale();
   }
 
-  Future<void> getUserInfo() async {
-    final ApiResult<UserInfo>? result = await loginSession.refreshProfile();
-    if (!mounted) return;
-    switch (result) {
-      case ApiSuccess<UserInfo>(:final UserInfo data):
-        AnalyticsUtil.instance.logUserInfo(data);
-      case ApiFailure<UserInfo>(:final DioException exception):
-        if (exception.i18nMessage != null) {
-          UiUtil.instance.showToast(context, exception.i18nMessage!);
-        }
-      case ApiError<UserInfo>():
-        UiUtil.instance.showToast(context, ap.somethingError);
-      case null:
-        break;
+  void _retryLogin() {
+    if (loginSession.restoreFailure?.requiresLogin == true) {
+      final BuildContext? route = _initialRouteKey.currentContext;
+      if (route == null) return;
+      loginSession.dismissRestoreFailure();
+      Navigator.of(
+        route,
+      ).push(MaterialPageRoute<bool>(builder: (_) => LoginPage()));
+    } else {
+      loginSession.restoreInBackground();
     }
+  }
+
+  void _handleProfileResult(ApiResult<UserInfo> result) {
+    if (!mounted) return;
+    if (result case ApiSuccess<UserInfo>(:final UserInfo data)) {
+      AnalyticsUtil.instance.logUserInfo(data);
+      return;
+    }
+    final BuildContext? route = _initialRouteKey.currentContext;
+    if (route == null) return;
+    final String? message = result is ApiFailure<UserInfo>
+        ? result.exception.i18nMessage
+        : ap.somethingError;
+    if (message != null) UiUtil.instance.showToast(route, message);
   }
 }

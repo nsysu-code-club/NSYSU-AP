@@ -1,13 +1,45 @@
 import 'package:ap_common/ap_common.dart';
 import 'package:flutter/foundation.dart';
 
+/// Logout awaits cache cleanup, so login and study writes use separate queues.
+class PreferenceWriteQueue {
+  Future<void>? _pending;
+
+  Future<void> call(AsyncCallback action) {
+    final Future<void> result = (_pending ?? Future<void>.value()).then(
+      (_) => action(),
+    );
+    final Future<void> tail = result.catchError((Object error) {
+      debugPrint('Preference write failed: ${error.runtimeType}');
+    });
+    _pending = tail;
+    tail.then((_) {
+      if (identical(_pending, tail)) _pending = null;
+    });
+    return result;
+  }
+}
+
 /// Checks the platform's write result before reporting a preference saved.
 class PreferenceWrites {
-  static Future<void> setBool(
-    PreferenceUtil prefs,
-    String key,
-    bool value,
-  ) async {
+  const PreferenceWrites(this.prefs);
+
+  final PreferenceUtil prefs;
+
+  // Rejected writes reload preferences, so finish all removals sequentially.
+  static Future<void> cleanup(Iterable<AsyncCallback> steps) async {
+    Object? failure;
+    for (final AsyncCallback step in steps) {
+      try {
+        await step();
+      } catch (error) {
+        failure ??= error;
+      }
+    }
+    if (failure != null) throw failure;
+  }
+
+  Future<void> setBool(String key, bool value) async {
     if (prefs is ApPreferenceUtil) {
       await _durableWrite(() => ApPreferenceUtil.prefs?.setBool(key, value));
     } else {
@@ -18,11 +50,7 @@ class PreferenceWrites {
     }
   }
 
-  static Future<void> setString(
-    PreferenceUtil prefs,
-    String key,
-    String value,
-  ) async {
+  Future<void> setString(String key, String value) async {
     if (prefs is ApPreferenceUtil) {
       await _durableWrite(() => ApPreferenceUtil.prefs?.setString(key, value));
     } else {
@@ -33,17 +61,13 @@ class PreferenceWrites {
     }
   }
 
-  static Future<void> setStringSecurity(
-    PreferenceUtil prefs,
-    String key,
-    String value,
-  ) async {
+  Future<void> setStringSecurity(String key, String value) async {
     if (prefs is ApPreferenceUtil) {
       // Keep ApPreferenceUtil's encrypted format and check the native result.
       final String encrypted = ApPreferenceUtil.encrypter
           .encrypt(value, iv: ApPreferenceUtil.iv)
           .base64;
-      await setString(prefs, key, encrypted);
+      await setString(key, encrypted);
     } else {
       await prefs.setStringSecurity(key, value);
       if (prefs.getStringSecurity(key, '') != value) {
@@ -52,44 +76,7 @@ class PreferenceWrites {
     }
   }
 
-  static Future<void> setInt(
-    PreferenceUtil prefs,
-    String key,
-    int value,
-  ) async {
-    if (prefs is ApPreferenceUtil) {
-      await _durableWrite(() => ApPreferenceUtil.prefs?.setInt(key, value));
-    } else {
-      await prefs.setInt(key, value);
-    }
-    if (prefs.getInt(key, value ^ 1) != value) {
-      throw StateError('Preference write failed');
-    }
-  }
-
-  static Future<void> setStringList(
-    PreferenceUtil prefs,
-    String key,
-    List<String> value,
-  ) async {
-    if (prefs is ApPreferenceUtil) {
-      await _durableWrite(
-        () => ApPreferenceUtil.prefs?.setStringList(key, value),
-      );
-    } else {
-      await prefs.setStringList(key, value);
-    }
-    if (!prefs.getKeys().contains(key) ||
-        !listEquals(prefs.getStringList(key, const <String>[]), value)) {
-      throw StateError('Preference list write failed');
-    }
-  }
-
-  static Future<void> remove(
-    PreferenceUtil prefs,
-    String key, {
-    bool allowMissing = false,
-  }) async {
+  Future<void> remove(String key, {bool allowMissing = true}) async {
     if (prefs is ApPreferenceUtil) {
       await _durableWrite(
         () => prefs.remove(key),

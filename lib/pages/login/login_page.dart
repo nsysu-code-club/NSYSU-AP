@@ -1,9 +1,6 @@
-import 'dart:async';
-
 import 'package:ap_common/ap_common.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:nsysu_ap/app.dart';
 import 'package:nsysu_ap/config/constants.dart';
 import 'package:nsysu_ap/pages/login/search_student_id_page.dart';
 import 'package:nsysu_ap/utils/app_localizations.dart';
@@ -22,17 +19,11 @@ class LoginPageState extends State<LoginPage> {
   final TextEditingController _username = TextEditingController();
   final TextEditingController _password = TextEditingController();
 
-  bool isRememberPassword = true;
-  bool isAutoLogin = false;
   bool _submitting = false;
-  bool _savingPreference = false;
-  bool _passwordWasPrefilled = false;
   late final SchoolLoginSession _session;
 
-  bool get _controlsLocked =>
-      _submitting ||
-      _savingPreference ||
-      _session.pendingPreferenceChange != null;
+  bool _edited = false;
+  late bool _authenticated;
 
   FocusNode usernameFocusNode = FocusNode();
   FocusNode passwordFocusNode = FocusNode();
@@ -45,17 +36,28 @@ class LoginPageState extends State<LoginPage> {
         .getInheritedWidgetOfExactType<ShareDataWidget>()!
         .data
         .loginSession;
-    _getPreference();
-    final SchoolLoginPreferenceChange? change =
-        _session.pendingPreferenceChange;
-    final Future<void>? write = _session.preferenceWrite;
-    if (change != null && write != null) {
-      unawaited(_savePreference(change, inFlight: write));
+    final PreferenceUtil prefs = PreferenceUtil.instance;
+    _username.text = prefs.getString(Constants.prefUsername, '');
+    _password.text = _session.rememberedPassword;
+    _authenticated = _session.isAuthenticated;
+    _session.addListener(_onSessionChanged);
+  }
+
+  bool get _isCurrent => ModalRoute.isCurrentOf(context) == true;
+
+  void _onSessionChanged() {
+    final bool signedIn = !_authenticated && _session.isAuthenticated;
+    _authenticated = _session.isAuthenticated;
+    if (signedIn && !_edited && !_submitting && _isCurrent) {
+      Navigator.of(context).pop(true);
+      return;
     }
+    setState(() {});
   }
 
   @override
   void dispose() {
+    _session.removeListener(_onSessionChanged);
     _username.dispose();
     _password.dispose();
     usernameFocusNode.dispose();
@@ -65,12 +67,6 @@ class LoginPageState extends State<LoginPage> {
 
   @override
   Widget build(BuildContext context) {
-    final SchoolLoginPreferenceChange? change =
-        _session.pendingPreferenceChange;
-    final String preferenceLabel =
-        change == SchoolLoginPreferenceChange.disableAutoLogin
-        ? ap.autoLogin
-        : ap.rememberPassword;
     return LoginScaffold(
       logoSource: 'N',
       appBarTitle: ap.login,
@@ -79,6 +75,7 @@ class LoginPageState extends State<LoginPage> {
           key: const Key('username'),
           controller: _username,
           focusNode: usernameFocusNode,
+          onChanged: (_) => _edited = true,
           onSubmitted: (String text) {
             usernameFocusNode.unfocus();
             FocusScope.of(context).requestFocus(passwordFocusNode);
@@ -93,7 +90,7 @@ class LoginPageState extends State<LoginPage> {
           textInputAction: TextInputAction.send,
           controller: _password,
           focusNode: passwordFocusNode,
-          onChanged: (_) => _passwordWasPrefilled = false,
+          onChanged: (_) => _edited = true,
           onSubmitted: (String text) {
             passwordFocusNode.unfocus();
             _login();
@@ -101,42 +98,10 @@ class LoginPageState extends State<LoginPage> {
           labelText: ap.password,
           autofillHints: const <String>[AutofillHints.password],
         ),
-        const SizedBox(height: 8.0),
-        Wrap(
-          alignment: WrapAlignment.center,
-          spacing: 16,
-          children: <Widget>[
-            TextCheckBox(
-              text: ap.autoLogin,
-              value: isAutoLogin,
-              onChanged: _controlsLocked ? null : _onAutoLoginChanged,
-            ),
-            TextCheckBox(
-              text: ap.rememberPassword,
-              value: isRememberPassword,
-              onChanged: _controlsLocked ? null : _onRememberPasswordChanged,
-            ),
-          ],
-        ),
-        if (_savingPreference)
-          LinearProgressIndicator(semanticsLabel: ap.loading)
-        else if (change != null)
-          Wrap(
-            alignment: WrapAlignment.center,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 8,
-            children: <Widget>[
-              Text('$preferenceLabel · ${ap.somethingError}'),
-              TextButton(
-                onPressed: () => _savePreference(change),
-                child: Text(ap.retry),
-              ),
-            ],
-          ),
-        const SizedBox(height: 8.0),
+        const SizedBox(height: 16),
         ApButton(
           text: ap.login,
-          onPressed: _controlsLocked
+          onPressed: _submitting
               ? null
               : () {
                   _login();
@@ -144,176 +109,70 @@ class LoginPageState extends State<LoginPage> {
                 },
         ),
         ApFlatButton(
-          onPressed: _controlsLocked
-              ? null
-              : () async {
-                  final dynamic username = await Navigator.push(
-                    context,
-                    MaterialPageRoute<dynamic>(
-                      builder: (_) => SearchStudentIdPage(),
-                    ),
-                  );
-                  if (!context.mounted ||
-                      ModalRoute.of(context)?.isCurrent != true) {
-                    return;
-                  }
-                  if (username is String) {
-                    setState(() {
-                      _username.text = username;
-                    });
-                    UiUtil.instance.showToast(context, app.firstLoginHint);
-                  }
-                },
+          onPressed: _submitting ? null : _searchUsername,
           text: ap.searchUsername,
         ),
       ],
     );
   }
 
-  void _onRememberPasswordChanged(bool? value) {
-    if (_controlsLocked || value == null) return;
-    _savePreference(
-      value
-          ? SchoolLoginPreferenceChange.enableRememberPassword
-          : SchoolLoginPreferenceChange.disableRememberPassword,
+  Future<void> _searchUsername() async {
+    final String? username = await Navigator.push(
+      context,
+      MaterialPageRoute<String>(builder: (_) => SearchStudentIdPage()),
     );
-  }
-
-  void _onAutoLoginChanged(bool? value) {
-    if (_controlsLocked || value == null) return;
-    if (value) {
-      setState(() {
-        isAutoLogin = true;
-        isRememberPassword = true;
-      });
-    } else {
-      _savePreference(SchoolLoginPreferenceChange.disableAutoLogin);
-    }
-  }
-
-  Future<void> _savePreference(
-    SchoolLoginPreferenceChange change, {
-    Future<void>? inFlight,
-  }) async {
-    if (_submitting || _savingPreference) return;
-    if (change == SchoolLoginPreferenceChange.disableRememberPassword &&
-        _passwordWasPrefilled) {
-      _password.clear();
-      _passwordWasPrefilled = false;
-    }
-    setState(() => _savingPreference = true);
-    try {
-      await (inFlight ??
-          switch (change) {
-            SchoolLoginPreferenceChange.disableAutoLogin =>
-              _session.disableAutoLogin(),
-            SchoolLoginPreferenceChange.disableRememberPassword =>
-              _session.setRememberPassword(false),
-            SchoolLoginPreferenceChange.enableRememberPassword =>
-              _session.setRememberPassword(true),
-          });
-      if (!mounted) return;
-      switch (change) {
-        case SchoolLoginPreferenceChange.disableAutoLogin:
-          isAutoLogin = false;
-        case SchoolLoginPreferenceChange.disableRememberPassword:
-          isRememberPassword = false;
-          isAutoLogin = false;
-        case SchoolLoginPreferenceChange.enableRememberPassword:
-          isRememberPassword = true;
-      }
-    } catch (_) {
-      // The session retains the exact change for the retry button.
-    } finally {
-      if (mounted) setState(() => _savingPreference = false);
-    }
-  }
-
-  void _getPreference() {
-    isRememberPassword = PreferenceUtil.instance.getBool(
-      Constants.prefRememberPassword,
-      true,
-    );
-    isAutoLogin =
-        !_session.autoLoginRevoked &&
-        PreferenceUtil.instance.getBool(Constants.prefAutoLogin, false);
-    final String username = PreferenceUtil.instance.getString(
-      Constants.prefUsername,
-      '',
-    );
-    final String password = _session.rememberedPassword;
-    setState(() {
-      _username.text = username;
-      _password.text = password;
-      _passwordWasPrefilled = password.isNotEmpty;
-    });
+    if (!mounted || username == null || !_isCurrent) return;
+    _edited = true;
+    _username.text = username;
+    UiUtil.instance.showToast(context, app.firstLoginHint);
   }
 
   Future<void> _login() async {
-    if (_controlsLocked) return;
+    if (_submitting) return;
     if (_username.text.trim().isEmpty || _password.text.isEmpty) {
       UiUtil.instance.showToast(context, ap.doNotEmpty);
       return;
     }
-    final MyAppState appState = ShareDataWidget.of(context)!.data;
-    final SchoolLoginSession session = appState.loginSession;
-    final ModalRoute<dynamic>? route = ModalRoute.of(context);
     FocusScope.of(context).unfocus();
     setState(() => _submitting = true);
     if (_username.text.contains(' ')) {
       AnalyticsUtil.instance.logEvent('username_has_empty');
     }
-    final String username = _username.text.replaceAll(' ', '').toUpperCase();
-    final Future<ApiResult<GeneralResponse>?> login = session.login(
+    final String username = _username.text;
+    final Future<ApiResult<GeneralResponse>?> login = _session.login(
       username: username,
       password: _password.text,
-      rememberPassword: isRememberPassword,
-      autoLogin: isAutoLogin,
-      loadProfile: appState.getUserInfo,
     );
-    final int attempt = session.loginAttempt;
+    final int attempt = _session.loginAttempt;
+    bool current() => _session.isCurrentAttempt(attempt) && _isCurrent;
+    void toast(String message) => UiUtil.instance.showToast(context, message);
     final ApiResult<GeneralResponse>? result;
     try {
       result = await login;
     } catch (_) {
-      if (mounted &&
-          route?.isCurrent == true &&
-          session.isCurrentAttempt(attempt)) {
-        UiUtil.instance.showToast(context, ap.somethingError);
-      }
+      if (mounted && current()) toast(const SchoolLoginFailure(null).message);
       return;
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
-    if (!mounted ||
-        route?.isCurrent != true ||
-        !session.isCurrentAttempt(attempt)) {
-      return;
-    }
+    if (!mounted || !current() || _session.needsConfirmation) return;
     switch (result) {
       case ApiSuccess<GeneralResponse>():
         Navigator.of(context).pop(true);
         TextInput.finishAutofillContext();
-      case ApiError<GeneralResponse>(:final GeneralResponse response):
-        if (response.statusCode == 400) {
-          UiUtil.instance.showToast(context, ap.loginFail);
-        } else if (response.statusCode == 401) {
-          UiUtil.instance.showToast(context, app.pleaseConfirmForm);
-          await Utils.openConfirmForm(
-            context,
-            isCurrentAttempt: () => session.isCurrentAttempt(attempt),
-            username: username,
-          );
-        } else {
-          UiUtil.instance.showToast(context, ap.unknownError);
-        }
-      case ApiFailure<GeneralResponse>(:final DioException exception):
-        UiUtil.instance.showToast(
+      case ApiError<GeneralResponse>(
+        response: GeneralResponse(statusCode: 401),
+      ):
+        toast(app.pleaseConfirmForm);
+        await Utils.openConfirmForm(
           context,
-          exception.i18nMessage ?? ap.unknownError,
+          username: SchoolLoginSession.normalizeUsername(username),
+          isCurrentAttempt: () => _session.isCurrentAttempt(attempt),
         );
+      case ApiFailure<GeneralResponse>() || ApiError<GeneralResponse>():
+        toast(SchoolLoginFailure(result).message);
       case null:
-        break;
+        return;
     }
   }
 }

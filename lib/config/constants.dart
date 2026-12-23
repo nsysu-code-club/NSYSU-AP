@@ -18,7 +18,6 @@ class Constants {
   static const String prefFirstEnterApp = 'pref_first_enter_app';
   static const String prefCurrentBuild = 'pref_current_version';
   static const String prefLastChangelogVersion = 'pref_last_changelog_version';
-  static const String prefRememberPassword = 'pref_remember_password';
   static const String prefAutoLogin = 'pref_auto_login';
   static const String prefAutoLoginProfile = 'pref_auto_login_profile_v1';
   static const String prefUsername = 'pref_username';
@@ -49,7 +48,6 @@ class Constants {
   static const String prefBusEnable = 'pref_bus_enable';
   static const String prefLeaveEnable = 'pref_leave_enable';
 
-  static const String prefIsOfflineLogin = 'pref_is_offline_login';
   static const String prefIsShowCourseSearchButton =
       'pref_is_show_course_search_button';
 

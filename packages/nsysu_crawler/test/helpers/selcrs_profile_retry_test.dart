@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:ap_common_core/ap_common_core.dart';
@@ -13,14 +12,15 @@ const String _freshProfile = '''
 <td>Email</td><td></td></tr></table>
 ''';
 
+// Replaces Dio's network adapter for every request, including re-logins.
 class _SchoolTransport implements HttpClientAdapter {
-  _SchoolTransport(this.profileReply, {this.rejectLogin = false});
-
-  final FutureOr<String> Function(int request) profileReply;
-  final bool rejectLogin;
-  int profileRequests = 0;
-  int scoreRequests = 0;
-  int courseRequests = 0;
+  int expired = 0;
+  int profiles = 0;
+  int scores = 0;
+  int courses = 0;
+  bool reject = false;
+  bool identityPage = false;
+  Completer<void>? pair;
 
   @override
   Future<ResponseBody> fetch(
@@ -30,16 +30,25 @@ class _SchoolTransport implements HttpClientAdapter {
   ) async {
     switch (options.uri.path) {
       case '/menu4/tools/changedat.asp':
-        return ResponseBody.fromString(
-          await profileReply(++profileRequests),
-          200,
-        );
+        if (++profiles > expired) {
+          return ResponseBody.fromString(_freshProfile, 200);
+        }
+        // Each concurrent fetch must see an expiry before either can retry.
+        if (pair case final Completer<void> barrier) {
+          if (profiles.isEven) {
+            pair = Completer<void>();
+            barrier.complete();
+          }
+          await barrier.future;
+        }
+        return ResponseBody.fromString(SelcrsHelper.courseTimeoutText, 200);
       case '/scoreqry/sco_query_prs_sso2.asp':
-        scoreRequests++;
-        if (rejectLogin) return ResponseBody.fromString('資料錯誤請重新輸入', 200);
+        scores++;
+        if (identityPage) return ResponseBody.fromString('學生身分確認', 200);
+        if (reject) return ResponseBody.fromString('資料錯誤請重新輸入', 200);
         return ResponseBody.fromString('', 302);
       case '/menu4/Studcheck_sso2.asp':
-        courseRequests++;
+        courses++;
         return ResponseBody.fromString('', 302);
       default:
         throw StateError('Unexpected request to ${options.uri.path}');
@@ -50,108 +59,77 @@ class _SchoolTransport implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
-SelcrsHelper _helper(_SchoolTransport transport) {
-  final SelcrsHelper helper = SelcrsHelper()
-    ..username = 'QA01'
-    ..password = 'fixture'
-    ..isLogin = true;
-  helper.dio.httpClientAdapter = transport;
-  addTearDown(() => helper.dio.close(force: true));
-  return helper;
-}
-
-void _offlineTest(String name, Future<void> Function() body) {
-  test(
-    name,
-    () => HttpOverrides.runZoned(
-      body,
-      createHttpClient: (_) =>
-          throw StateError('Network disabled for this test'),
-    ),
-  );
-}
-
-void _expectProfile(ApiResult<UserInfo> result) {
-  expect(result, isA<ApiSuccess<UserInfo>>());
-  expect((result as ApiSuccess<UserInfo>).data.id, 'QA01');
-}
-
 void main() {
-  _offlineTest(
-    'accepts a valid profile after the fifth reauthentication',
+  late SelcrsHelper helper;
+  late _SchoolTransport server;
+
+  setUp(() {
+    server = _SchoolTransport();
+    helper = SelcrsHelper()
+      ..username = 'QA01'
+      ..password = 'fixture'
+      ..isLogin = true
+      ..reLoginCount = 3;
+    helper.dio.httpClientAdapter = server;
+  });
+  tearDown(() => helper.dio.close(force: true));
+
+  Future<void> fetchProfile() async {
+    final ApiResult<UserInfo> result = await helper.getUserInfo();
+    expect((result as ApiSuccess<UserInfo>).data.id, 'QA01');
+    expect(helper.reLoginCount, 3);
+  }
+
+  for (final int expired in <int>[5, 6]) {
+    test('five retries per fetch with $expired expired pages', () async {
+      server.expired = expired;
+      if (expired == 6) {
+        expect(await helper.getUserInfo(), isA<ApiError<UserInfo>>());
+        expect(server.profiles, 6);
+      }
+      await fetchProfile();
+      expect(server.profiles, expired + 1);
+      expect(server.scores, 5);
+      expect(server.courses, 5);
+    });
+  }
+
+  test('simultaneous fetches have independent retry budgets', () async {
+    server
+      ..expired = 10
+      ..pair = Completer<void>();
+    await Future.wait<void>(<Future<void>>[
+      fetchProfile(),
+      fetchProfile(),
+    ]).timeout(const Duration(seconds: 3));
+    expect(server.profiles, 12);
+    expect(server.courses, 10);
+  });
+
+  test(
+    'exhausted identity retries do not invalidate saved credentials',
     () async {
-      final _SchoolTransport transport = _SchoolTransport(
-        (int request) =>
-            request <= 5 ? SelcrsHelper.courseTimeoutText : _freshProfile,
+      server.identityPage = true;
+      final ApiResult<GeneralResponse> result = await helper.login(
+        username: 'QA01',
+        password: 'fixture',
+        errorCount: 5,
       );
-      final SelcrsHelper helper = _helper(transport)..reLoginCount = 3;
-      _expectProfile(await helper.getUserInfo());
-      expect(transport.profileRequests, 6);
-      expect(transport.scoreRequests, 5);
-      expect(transport.courseRequests, 5);
-      expect(helper.reLoginCount, 3);
+      expect(
+        (result as ApiError<GeneralResponse>).response.statusCode,
+        SelcrsHelper.identityRetriesExhausted,
+      );
     },
   );
 
-  _offlineTest(
-    'stops on a sixth expired page and the next fetch can recover',
-    () async {
-      final _SchoolTransport transport = _SchoolTransport(
-        (int request) =>
-            request <= 6 ? SelcrsHelper.courseTimeoutText : _freshProfile,
-      );
-      final SelcrsHelper helper = _helper(transport);
-      expect(await helper.getUserInfo(), isA<ApiError<UserInfo>>());
-      expect(transport.profileRequests, 6);
-      expect(transport.courseRequests, 5);
-      _expectProfile(await helper.getUserInfo());
-      expect(transport.profileRequests, 7);
-      expect(transport.scoreRequests, 5);
-      expect(transport.courseRequests, 5);
-    },
-  );
-
-  _offlineTest(
-    'two simultaneous fetches get independent reauthentication budgets',
-    () async {
-      final List<Completer<void>> pairs = List<Completer<void>>.generate(
-        5,
-        (_) => Completer<void>(),
-      );
-      final _SchoolTransport transport = _SchoolTransport((int request) async {
-        if (request > 10) return _freshProfile;
-        final Completer<void> pair = pairs[(request - 1) ~/ 2];
-        if (request.isEven) pair.complete();
-        await pair.future;
-        return SelcrsHelper.courseTimeoutText;
-      });
-      final SelcrsHelper helper = _helper(transport);
-      final List<ApiResult<UserInfo>> profiles = await Future.wait(
-        <Future<ApiResult<UserInfo>>>[
-          helper.getUserInfo(),
-          helper.getUserInfo(),
-        ],
-      ).timeout(const Duration(seconds: 3));
-      profiles.forEach(_expectProfile);
-      expect(transport.profileRequests, 12);
-      expect(transport.courseRequests, 10);
-    },
-  );
-
-  _offlineTest(
-    'returns a rejected reauthentication without fetching another profile',
-    () async {
-      final _SchoolTransport transport = _SchoolTransport(
-        (_) => SelcrsHelper.courseTimeoutText,
-        rejectLogin: true,
-      );
-      final SelcrsHelper helper = _helper(transport);
-      final ApiResult<UserInfo> result = await helper.getUserInfo();
-      expect(result, isA<ApiError<UserInfo>>());
-      expect((result as ApiError<UserInfo>).response.statusCode, 400);
-      expect(transport.profileRequests, 1);
-      expect(transport.scoreRequests, 1);
-      expect(transport.courseRequests, 0);
-    },
-  );
+  test('rejected reauthentication stops immediately', () async {
+    server
+      ..expired = 1
+      ..reject = true;
+    final ApiResult<UserInfo> result = await helper.getUserInfo();
+    expect((result as ApiError<UserInfo>).response.statusCode, 400);
+    expect(server.profiles, 1);
+    expect(server.scores, 1);
+    expect(server.courses, 0);
+  });
 }

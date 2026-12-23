@@ -1,82 +1,113 @@
+import 'package:ap_common/ap_common.dart' hide TranslationProvider;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nsysu_ap/utils/app_localizations.dart';
 import 'package:nsysu_ap/utils/school_login_session.dart';
 import 'package:nsysu_ap/widgets/school_login_progress_banner.dart';
+import 'package:nsysu_crawler/nsysu_crawler.dart' show SelcrsHelper;
 
 void main() {
-  testWidgets(
-    'login progress lets taps reach the page underneath on both routes',
-    (WidgetTester tester) async {
-      final ValueNotifier<SchoolLoginProgress> progress =
-          ValueNotifier<SchoolLoginProgress>(
-            SchoolLoginProgress.authenticating,
-          );
-      addTearDown(progress.dispose);
-      tester.view.physicalSize = const Size(320, 568);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-
-      await tester.pumpWidget(
-        TranslationProvider(
-          child: MaterialApp(
-            builder: (BuildContext context, Widget? navigator) => MediaQuery(
-              data: MediaQuery.of(
-                context,
-              ).copyWith(textScaler: const TextScaler.linear(2)),
-              child: ValueListenableBuilder<SchoolLoginProgress>(
-                valueListenable: progress,
-                builder: (_, SchoolLoginProgress value, _) =>
-                    SchoolLoginProgressBanner(
-                      progress: value,
-                      child: navigator!,
-                    ),
-              ),
-            ),
-            home: Builder(
-              builder: (BuildContext context) => Scaffold(
-                body: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (BuildContext context) => Scaffold(
-                        body: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () => Navigator.of(context).pop(),
-                          child: const Center(child: Text('Preview')),
-                        ),
-                      ),
-                    ),
-                  ),
-                  child: const Center(child: Text('Home')),
-                ),
-              ),
-            ),
-          ),
+  testWidgets('progress passes taps through, failures offer actions', (
+    WidgetTester t,
+  ) async {
+    t.view.physicalSize = const Size(320, 568);
+    t.view.devicePixelRatio = 1;
+    t.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(t.view.reset);
+    addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+    int actions = 0;
+    int dismissed = 0;
+    final GlobalKey<NavigatorState> nav = GlobalKey<NavigatorState>();
+    Widget page(String name) => GestureDetector(
+      onTap: () => name == 'Home'
+          ? nav.currentState!.pushNamed('/next')
+          : nav.currentState!.pop(),
+      child: Scaffold(body: Text(name)),
+    );
+    Future<void> show(
+      SchoolLoginProgress progress, [
+      SchoolLoginFailure? failure,
+    ]) {
+      final Widget app = MaterialApp(
+        navigatorKey: nav,
+        home: page('Home'),
+        routes: <String, WidgetBuilder>{'/next': (_) => page('Next')},
+        builder: (_, Widget? child) => SchoolLoginProgressBanner(
+          progress: progress,
+          failure: failure,
+          onAction: () => actions++,
+          onDismiss: () => dismissed++,
+          child: child!,
         ),
       );
-      final Finder signingIn = find.text(app.signingInPreview);
-      await tester.tapAt(tester.getCenter(signingIn));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
-      expect(find.text('Preview'), findsOneWidget);
-      expect(signingIn, findsOneWidget);
+      return t.pumpWidget(TranslationProvider(child: app));
+    }
 
-      progress.value = SchoolLoginProgress.loadingProfile;
-      await tester.pump();
-      final Finder updating = find.text(app.updatingProfilePreview);
-      expect(signingIn, findsNothing);
-      await tester.tapAt(tester.getCenter(updating));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
-      expect(find.text('Home'), findsOneWidget);
-      expect(updating, findsOneWidget);
+    Future<void> tapThrough(String label, String destination) async {
+      await t.tapAt(t.getCenter(find.text(label)));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 400));
+      expect(find.text(destination), findsOneWidget);
+      expect(find.text(label), findsOneWidget);
+    }
 
-      progress.value = SchoolLoginProgress.idle;
-      await tester.pumpAndSettle();
-      expect(updating, findsNothing);
-      expect(tester.takeException(), isNull);
-    },
-  );
+    await show(SchoolLoginProgress.authenticating);
+    await tapThrough(app.signingInPreview, 'Next');
+    await show(SchoolLoginProgress.loadingProfile);
+    await tapThrough(app.updatingProfilePreview, 'Home');
+    await show(SchoolLoginProgress.idle);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    for (final (ApiResult<GeneralResponse>? result, String hint, bool login)
+        in <(ApiResult<GeneralResponse>?, String, bool)>[
+          (
+            const ApiError<GeneralResponse>(
+              GeneralResponse(statusCode: 400, message: ''),
+            ),
+            ap.loginFail,
+            true,
+          ),
+          (
+            const ApiError<GeneralResponse>(
+              GeneralResponse(
+                statusCode: SelcrsHelper.identityRetriesExhausted,
+                message: '',
+              ),
+            ),
+            ap.loginFail,
+            true,
+          ),
+          (
+            ApiError<GeneralResponse>(GeneralResponse.unknownError()),
+            ap.unknownError,
+            false,
+          ),
+          (
+            ApiFailure<GeneralResponse>(
+              DioException(
+                requestOptions: RequestOptions(),
+                type: DioExceptionType.connectionError,
+              ),
+            ),
+            ap.noInternet,
+            false,
+          ),
+          (
+            ApiFailure<GeneralResponse>(
+              DioException(
+                requestOptions: RequestOptions(),
+                type: DioExceptionType.connectionTimeout,
+              ),
+            ),
+            ap.timeoutMessage,
+            false,
+          ),
+          (null, ap.somethingError, false),
+        ]) {
+      await show(SchoolLoginProgress.idle, SchoolLoginFailure(result));
+      expect(find.text(hint), findsOneWidget);
+      await t.tap(find.text(login ? ap.login : ap.retry));
+      await t.tap(find.byIcon(Icons.close));
+    }
+    expect((actions, dismissed), (6, 6));
+  });
 }

@@ -37,58 +37,58 @@ packages:
     dependency: "direct main"
     description:
       name: ap_common
-      sha256: c8ec1a7ff9683964e1587dc37f491984ff778da6151a98c1c6fbcbe9b7bfd501
+      sha256: "8d92591aeedc58ecb2c04f2a8b4a57e9eb4b39db8f073671a00a1b27727a9f8a"
       url: "https://pub.dev"
     source: hosted
-    version: "1.0.1-dev.14"
+    version: "1.1.0"
   ap_common_announcement_ui:
     dependency: transitive
     description:
       name: ap_common_announcement_ui
-      sha256: ad7a81c0f5c9f7bbbceecd5b4c80a62e34ac6bcc6e888b7a4ff6bba929fd2da3
+      sha256: "57de235a6c3e66bb45d6508f8e2f9a6be04d4bcc6df8634b735c88987cc56551"
       url: "https://pub.dev"
     source: hosted
-    version: "1.0.1-dev.15"
+    version: "1.1.0"
   ap_common_core:
     dependency: transitive
     description:
       name: ap_common_core
-      sha256: "53893c1338bad15738332ebd45c581bcf8d85c877efa358db236883c4e126c60"
+      sha256: "176b02d394bc5433a2042b9d874526abe760cb53f9a8c237f3da81cde460b335"
       url: "https://pub.dev"
     source: hosted
-    version: "1.0.1-dev.12"
+    version: "1.1.0"
   ap_common_firebase:
     dependency: "direct main"
     description:
       name: ap_common_firebase
-      sha256: dbf9b1ea93b5f1bb1cce44e235b0e41a0c8702dc9dbcb0a339a6caab34512bd9
+      sha256: "564d82698ab3fa7b0cf78dfbac1c0fcb2c7105d45885c9d25d3778c1a87ccc09"
       url: "https://pub.dev"
     source: hosted
-    version: "1.0.1-dev.15"
+    version: "1.1.0"
   ap_common_flutter_core:
     dependency: "direct main"
     description:
       name: ap_common_flutter_core
-      sha256: "88bd91948263cf9d346cbe4d02d3eda61f4ce0354989835e48f68f1a49e5ca8e"
+      sha256: "3a0e7f6127ddc78f3672d6cf4074f6f9618253a6a30273bd16bcc59019ae098b"
       url: "https://pub.dev"
     source: hosted
-    version: "1.1.0-dev.15"
+    version: "1.1.0"
   ap_common_flutter_platform:
     dependency: transitive
     description:
       name: ap_common_flutter_platform
-      sha256: "23bfc08aa2c86aa4176c0203f047b8a9b2057dab3342e73473c5983f5ec8f8f2"
+      sha256: "56a8d629ff0f902b1132c42e316792a40dad94d7f666083660559f82c76d2549"
       url: "https://pub.dev"
     source: hosted
-    version: "1.0.1-dev.15"
+    version: "1.1.0"
   ap_common_flutter_ui:
     dependency: transitive
     description:
       name: ap_common_flutter_ui
-      sha256: "60d78adb5578034c715aae751b03386d23ebead017d28dcc70159d6b471268c3"
+      sha256: ebd422a7119cbe3a1e997d21d0093a670b00fcade267eb04499380e58a67ec25
       url: "https://pub.dev"
     source: hosted
-    version: "1.1.0-dev.15"
+    version: "1.1.0"
   ap_common_plugin:
     dependency: "direct main"
     description:
@@ -498,7 +498,7 @@ packages:
     source: hosted
     version: "4.6.0"
   firebase_core_platform_interface:
-    dependency: "direct dev"
+    dependency: transitive
     description:
       name: firebase_core_platform_interface
       sha256: "0ecda14c1bfc9ed8cac303dd0f8d04a320811b479362a9a4efb14fd331a473ce"
@@ -538,7 +538,7 @@ packages:
     source: hosted
     version: "16.1.3"
   firebase_messaging_platform_interface:
-    dependency: "direct dev"
+    dependency: transitive
     description:
       name: firebase_messaging_platform_interface
       sha256: "6ea10f7df747542b17679d5939213c09163aab9c301b2f9b858cb55f38efdb54"
@@ -1261,7 +1261,7 @@ packages:
     source: hosted
     version: "2.2.1"
   path_provider_platform_interface:
-    dependency: "direct dev"
+    dependency: transitive
     description:
       name: path_provider_platform_interface
       sha256: "88f5779f72ba699763fa3a3b06aa4bf6de76c8e5de842cf6f29e2e06476c2334"

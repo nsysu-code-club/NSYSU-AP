@@ -4,216 +4,425 @@ import 'package:ap_common/ap_common.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nsysu_ap/app.dart';
 import 'package:nsysu_ap/config/constants.dart';
+import 'package:nsysu_ap/pages/home_page.dart';
 import 'package:nsysu_ap/pages/study/course_page.dart';
+import 'package:nsysu_ap/pages/study/score_page.dart';
+import 'package:nsysu_ap/pages/study/study_page_state.dart';
 import 'package:nsysu_ap/utils/account_course_cache.dart';
+import 'package:nsysu_ap/utils/app_localizations.dart' as local;
 import 'package:nsysu_ap/utils/school_login_session.dart';
-import 'package:nsysu_ap/widgets/share_data_widget.dart';
+import 'package:nsysu_ap/widgets/automatic_school_login.dart';
+import 'package:nsysu_ap/widgets/school_login_progress_banner.dart';
 import 'package:nsysu_crawler/nsysu_crawler.dart';
 
-class _Preferences extends Fake implements PreferenceUtil {
-  final Map<String, String> values = <String, String>{};
+import 'support/fake_school.dart';
 
+typedef _Cache = AccountCourseCache;
+const Semester fall = Semester(year: '115', value: '1', text: '1151');
+const SemesterData terms = SemesterData(
+  defaultSemester: fall,
+  data: <Semester>[
+    fall,
+    Semester(year: '115', value: '2', text: '1152'),
+  ],
+);
+
+class _Notifications extends Fake implements NotificationUtil {
+  bool cancelled = false;
   @override
-  String getString(String key, String fallback) => values[key] ?? fallback;
+  bool get isSupport => true;
   @override
-  Future<void> setString(String key, String value) async => values[key] = value;
+  Future<void> cancelAll() async => cancelled = true;
 }
 
-class _School extends Fake implements SelcrsHelper {
-  final List<Completer<ApiResult<CourseData>>> requests =
-      <Completer<ApiResult<CourseData>>>[];
-
+class _School extends FakeSchool {
+  Reply<SemesterData>? pendingTerms;
+  final List<Reply<CourseData>> courses = <Reply<CourseData>>[];
+  final List<Reply<ScoreData>> grades = <Reply<ScoreData>>[];
   @override
   Future<ApiResult<SemesterData>> getCourseSemesterData({
     required Semester defaultSemester,
-  }) async => ApiSuccess<SemesterData>(
-    SemesterData(
-      defaultSemester: defaultSemester,
-      data: <Semester>[
-        defaultSemester,
-        const Semester(year: '114', value: '2', text: '1142'),
-      ],
-    ),
-  );
-
+  }) async => pendingTerms?.future ?? const ApiSuccess<SemesterData>(terms);
   @override
   Future<ApiResult<CourseData>> getCourseData({
     required String username,
     required TimeCodeConfig timeCodeConfig,
     required String semester,
   }) {
-    final Completer<ApiResult<CourseData>> result =
-        Completer<ApiResult<CourseData>>();
-    requests.add(result);
-    return result.future;
+    courses.add(Reply<CourseData>());
+    return courses.last.future;
+  }
+
+  @override
+  Future<ApiResult<ScoreSemesterData>> getScoreSemesterData() async =>
+      ApiSuccess<ScoreSemesterData>(
+        ScoreSemesterData(
+          years: <SemesterOptions>[SemesterOptions(value: '115', text: '115')],
+          semesters: <SemesterOptions>[
+            for (final Semester t in terms.data)
+              SemesterOptions(value: t.value, text: t.text),
+          ],
+        ),
+      );
+  @override
+  Future<ApiResult<ScoreData>> getScoreData({
+    required String? year,
+    required String? semester,
+    bool searchPreScore = false,
+  }) {
+    grades.add(Reply<ScoreData>());
+    return grades.last.future;
   }
 }
 
-class _Session extends Fake implements SchoolLoginSession {
-  _Session(this.authenticatedClient);
+// Exercise both routes without rendering third-party charts or reminders.
+class _Courses extends CoursePage {
   @override
-  String account = 'A';
-  @override
-  SelcrsHelper? authenticatedClient;
+  CoursePageState createState() => _CourseState();
 }
 
-class _AppState extends Fake implements MyAppState {
-  _AppState(this.loginSession);
-  @override
-  final SchoolLoginSession loginSession;
-  @override
-  String toString({DiagnosticLevel minLevel = DiagnosticLevel.info}) =>
-      'TestApp';
-}
-
-// Exercise the route's actual lifecycle, selection and refresh callbacks
-// without rendering the third-party timetable or scheduling any reminders.
-class _Page extends CoursePage {
-  @override
-  CoursePageState createState() => _PageState();
-}
-
-class _PageState extends CoursePageState {
-  late CourseScaffold timetable;
+mixin _Capture<T extends StatefulWidget> on StudyPageState<T> {
+  late Widget view;
   @override
   Widget build(BuildContext context) {
-    timetable = super.build(context) as CourseScaffold;
+    view = super.build(context);
     return const SizedBox();
   }
 }
 
-CourseData _course(String code) => CourseData(
-  courses: <Course>[
-    Course(
-      code: code,
-      title: code,
-      times: const <SectionTime>[],
-      instructors: const <String>[],
-    ),
-  ],
-  timeCodes: const <TimeCode>[],
-);
+class _Grades extends ScorePage {
+  @override
+  ScorePageState createState() => _ScoreState();
+}
+
+class _CourseState extends CoursePageState with _Capture<CoursePage> {}
+
+class _ScoreState extends ScorePageState with _Capture<ScorePage> {}
+
+class _Home extends HomePage {
+  @override
+  HomePageState createState() => _HomeState();
+}
+
+class _HomeState extends HomePageState {
+  @override
+  void initPlatformServices() {}
+}
 
 void main() {
-  const MethodChannel channel = MethodChannel('ap_common_plugin');
-  final _Preferences prefs = _Preferences();
+  final FakeLoginPreferences prefs = FakeLoginPreferences();
+  final CourseData cached = CourseData.fromRawJson(
+    '{"courses":[{"code":"A","title":"Cached","sectionTimes":['
+    '{"weekday":${DateTime.now().weekday},"index":0}],"instructors":[]}],'
+    '"timeCodes":[{"title":"1","startTime":"08:10","endTime":"09:00"}]}',
+  );
+  final ScoreData saved = ScoreData.empty().copyWith(
+    scores: <Score>[
+      Score.fromJson(<String, dynamic>{'title': 'Saved', 'units': '3'}),
+    ],
+  );
+  final CourseData fresh = CourseData.empty();
+  late SchoolLoginSession session;
   late _School school;
-  late _Session session;
-  late _AppState app;
+  late _CourseState course;
+  late _ScoreState score;
+  CourseScaffold timetable() => course.view as CourseScaffold;
+  ScoreScaffold report() => score.view as ScoreScaffold;
 
   setUpAll(() {
     registerApCommonService();
     registerApCommonCore(preference: prefs);
   });
-  setUp(() {
-    prefs.values
-      ..clear()
-      ..addAll(<String, String>{
-        Constants.defaultCourseSemesterCode: '1151',
-        ApConstants.currentSemesterCode: '1151',
-      });
-    school = _School();
-    session = _Session(school);
-    app = _AppState(session);
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (_) async => null);
-  });
-  tearDown(() {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, null);
-  });
 
-  Future<void> showPage(WidgetTester tester) async {
-    await tester.pumpWidget(ShareDataWidget(data: app, child: _Page()));
-    await tester.pump();
+  Future<void> prepare(
+    WidgetTester tester, {
+    bool seed = true,
+    bool home = false,
+  }) async {
+    prefs.resetSaved();
+    prefs.values
+      ..[Constants.defaultCourseSemesterCode] = '1151'
+      ..[ApConstants.currentSemesterCode] = '1151';
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('ap_common_plugin'),
+      (_) async => null,
+    );
+    if (seed) {
+      cached.save('1151');
+      await _Cache.saveSemesters(terms);
+      await _Cache.saveScoreSemesters(terms);
+      await _Cache.saveScore('115_1', saved);
+    }
+    school = _School();
+    session = SchoolLoginSession(
+      prefs,
+      newClient: () => school,
+      onAuthenticated: home ? _Cache.refreshToday : null,
+    );
+    addTearDown(session.dispose);
+  }
+
+  Future<void> open(
+    WidgetTester tester, {
+    bool seed = true,
+    bool home = false,
+  }) async {
+    await prepare(tester, seed: seed, home: home);
+    unawaited(session.restore());
+    final Widget pages = Stack(children: <Widget>[_Courses(), _Grades()]);
+    await tester.pumpWidget(
+      FakeLoginAppState(session).wrap(MaterialApp(home: pages)),
+    );
+    course = tester.state(find.byType(_Courses));
+    score = tester.state(find.byType(_Grades));
+    expect(school.courses, isEmpty);
+    expect(school.grades, isEmpty);
+  }
+
+  Future<CourseData?> homeRefresh() => _Cache.refreshToday(session);
+
+  Future<void> accept(WidgetTester tester) {
+    school.accept();
+    return tester.pumpAndSettle();
   }
 
   testWidgets(
-    'a valid fetch persists and informs home after its route closes',
-    (WidgetTester tester) async {
-      await showPage(tester);
-      expect(school.requests, hasLength(1));
-      await tester.pumpWidget(const SizedBox());
-      CourseData? observed;
-      void readCurrent() => observed = AccountCourseCache.loadCurrent('A');
-      AccountCourseCache.changes.addListener(readCurrent);
-      addTearDown(() => AccountCourseCache.changes.removeListener(readCurrent));
-      final CourseData updated = _course('Updated');
-      school.requests.single.complete(ApiSuccess<CourseData>(updated));
-      await tester.pump();
-      expect(observed, updated);
-      expect(AccountCourseCache.loadCurrent('A'), updated);
+    'failed announcements keep schedule and both routes during login',
+    (WidgetTester t) async {
+      AnnouncementHelper.reInstance();
+      addTearDown(AnnouncementHelper.reInstance);
+      int requests = 0;
+      AnnouncementHelper.instance.dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest:
+              (RequestOptions options, RequestInterceptorHandler handler) {
+                requests++;
+                handler.reject(DioException(requestOptions: options));
+              },
+        ),
+      );
+      await prepare(t, home: true);
+      final Widget app = MaterialApp(
+        home: AutomaticSchoolLogin(child: _Home()),
+        builder: (_, Widget? child) => ListenableBuilder(
+          listenable: session,
+          builder: (_, _) => SchoolLoginProgressBanner(
+            progress: session.progress,
+            child: child!,
+          ),
+        ),
+      );
+      await t.pumpWidget(
+        FakeLoginAppState(session).wrap(local.TranslationProvider(child: app)),
+      );
+
+      Future<void> animate() async {
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 500));
+      }
+
+      await animate();
+      expect(find.textContaining(ap.retry), findsOneWidget);
+      expect(find.text('Cached'), findsOneWidget);
+      for (final (String label, Type page) in <(String, Type)>[
+        (ap.course, CoursePage),
+        (ap.score, ScorePage),
+      ]) {
+        expect(find.byType(CircularProgressIndicator), findsOneWidget);
+        await t.tap(
+          find.descendant(
+            of: find.byType(NavigationBar),
+            matching: find.text(label),
+          ),
+        );
+        await animate();
+        expect(find.byType(page), findsOneWidget);
+        await t.binding.handlePopRoute();
+        await animate();
+      }
+      expect(school.courses, isEmpty);
+      expect(school.grades, isEmpty);
+
+      Future<void> retryAnnouncements() async {
+        final int before = requests;
+        await t.tap(find.textContaining(ap.retry));
+        await animate();
+        expect(requests, before + 1);
+      }
+
+      school.accept();
+      await animate();
+      expect(session.isAuthenticated, isTrue);
+      await retryAnnouncements();
+      expect(find.text('Cached'), findsOneWidget);
+      await session.logout();
+      await animate();
+      expect(find.text('Cached'), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byType(SnackBar),
+          matching: find.text(ap.login),
+        ),
+        findsOneWidget,
+      );
+      await retryAnnouncements();
     },
   );
 
-  testWidgets('a newer route wins when the closed route responds last', (
-    WidgetTester tester,
-  ) async {
-    await showPage(tester);
-    await tester.pumpWidget(const SizedBox());
-    await showPage(tester);
-    expect(school.requests, hasLength(2));
-    final CourseData fresh = _course('Fresh');
-    school.requests.last.complete(ApiSuccess<CourseData>(fresh));
-    await tester.pump();
-    school.requests.first.complete(ApiSuccess<CourseData>(_course('Stale')));
-    await tester.pump();
-    expect(AccountCourseCache.loadCurrent('A'), fresh);
+  testWidgets('share refresh, revoke on logout', (WidgetTester t) async {
+    await open(t, home: true);
+    expect(timetable().enableCustomCourse, isFalse);
+    expect(course.courseData, cached);
+    expect(report().scoreData, saved);
+    await accept(t);
+    final int before = _Cache.changes.value;
+    final Future<CourseData?> home = homeRefresh();
+    expect(course.courseData, cached);
+    expect(report().scoreData, saved);
+    school.courses.single.succeed(fresh);
+    school.grades.single.succeed(ScoreData.empty());
+    await t.pumpAndSettle();
+    expect(await home, fresh);
+    expect(_Cache.changes.value, before + 1);
+    expect(course.courseData, fresh);
+    expect(_Cache.loadCurrent(), fresh);
+    expect(report().scoreData, ScoreData.empty());
+    await session.logout();
+    await t.pump();
+    expect(score.view, isNot(isA<ScoreScaffold>()));
+    expect(course.view, isNot(isA<CourseScaffold>()));
   });
 
-  testWidgets('mounted routes both use the newest accepted timetable', (
-    WidgetTester tester,
-  ) async {
-    await tester.pumpWidget(
-      ShareDataWidget(
-        data: app,
-        child: Column(children: <Widget>[_Page(), _Page()]),
-      ),
-    );
-    await tester.pump();
-    final List<_PageState> pages = tester
-        .stateList<_PageState>(find.byType(_Page))
-        .toList();
-    final ValueChanged<CustomCourseData>? oldEdit =
-        pages.first.timetable.onCustomCourseChanged;
-    expect(school.requests, hasLength(2));
-    final CourseData fresh = _course('Fresh');
-    school.requests.last.complete(ApiSuccess<CourseData>(fresh));
-    await tester.pump();
-    school.requests.first.complete(ApiSuccess<CourseData>(_course('Stale')));
-    await tester.pump();
-    for (final _PageState page in pages) {
-      expect(page.courseData, fresh);
-    }
-    final String tag = AccountCourseCache.tag('A', '1151');
-    oldEdit!(CustomCourseData(tag: tag, courses: _course('Old edit').courses));
-    expect(CustomCourseData.load(tag).courses, isEmpty);
-    expect(AccountCourseCache.loadCurrent('A'), fresh);
+  for (final bool seed in <bool>[true, false]) {
+    testWidgets('offline with saved data: $seed', (WidgetTester t) async {
+      await open(t, seed: seed);
+      school.failLogin(DioExceptionType.connectionError);
+      await t.pumpAndSettle();
+      expect(
+        report().state,
+        seed ? ScoreState.finish : ScoreState.offlineEmpty,
+      );
+      expect(report().scoreData, seed ? saved : null);
+      expect(report().onRefresh, isNull);
+      expect(
+        timetable().state,
+        seed ? CourseState.finish : CourseState.offlineEmpty,
+      );
+      expect(timetable().enableCustomCourse, isFalse);
+      await timetable().onRefresh!();
+      if (seed) {
+        course.picker.markSemesterLoading(terms.data[1]);
+        score.picker.markSemesterLoading(terms.data[1]);
+        timetable().onSelect!(1);
+        report().onSelect!(1);
+        await t.pump();
+        expect(course.picker.loadingSemesters, isEmpty);
+        expect(score.picker.loadingSemesters, isEmpty);
+      }
+      expect(school.courses, isEmpty);
+      expect(school.grades, isEmpty);
+    });
+  }
+
+  testWidgets('home wins race, manual refresh works', (WidgetTester t) async {
+    await open(t, seed: false, home: true);
+    school.pendingTerms = Reply<SemesterData>();
+    await accept(t);
+    final Future<CourseData?> home = homeRefresh();
+    school.courses.single.succeed(cached);
+    await t.pump();
+    expect(await home, cached);
+    school.pendingTerms!.succeed(terms);
+    await t.pumpAndSettle();
+    expect(school.courses, hasLength(1));
+    expect(course.courseData, cached);
+    timetable().onRefresh!();
+    expect(school.courses, hasLength(2));
+    school.courses.last.fail();
+    await t.pumpAndSettle();
+    expect(course.courseData, cached);
+    expect(_Cache.loadCurrent(), cached);
   });
 
-  testWidgets('switching semester or account invalidates pending responses', (
-    WidgetTester tester,
-  ) async {
-    await showPage(tester);
-    tester.state<_PageState>(find.byType(_Page)).timetable.onSelect!(1);
-    await tester.pump();
-    expect(school.requests, hasLength(2));
-    school.requests.first.complete(
-      ApiSuccess<CourseData>(_course('Old semester')),
-    );
-    await tester.pump();
-    expect(AccountCourseCache.loadCurrent('A'), isNull);
+  testWidgets('old login cannot replace new request', (WidgetTester t) async {
+    await open(t);
+    await accept(t);
+    final _School old = school;
+    final Future<CourseData?> previous = homeRefresh();
+    await session.logout();
+    school = _School();
+    unawaited(session.loginAs('B2'));
+    await accept(t);
+    final Future<CourseData?> current = homeRefresh();
+    old.courses.single.succeed(cached);
+    await t.pump();
+    expect(await previous, isNull);
+    expect(homeRefresh(), same(current));
+    school.courses.single.succeed(fresh);
+    await t.pumpAndSettle();
+    expect(await current, fresh);
+    expect(course.courseData, fresh);
+  });
 
-    await tester.pumpWidget(const SizedBox());
-    session.account = 'B';
-    session.authenticatedClient = _School();
-    school.requests.last.complete(
-      ApiSuccess<CourseData>(_course('Wrong account')),
+  testWidgets('discard stale replies', (WidgetTester t) async {
+    await open(t, seed: false);
+    expect(report().state, ScoreState.loading);
+    await accept(t);
+    timetable().onSelect!(1);
+    report().onSelect!(1);
+    school.grades.last.succeed(saved);
+    await t.pump();
+    school.grades.first.succeed(ScoreData.empty());
+    school.courses.first.succeed(fresh);
+    await t.pumpAndSettle();
+    expect(report().scoreData, saved);
+    expect(_Cache.loadScore('115_2'), saved);
+    expect(_Cache.loadScore('115_1'), isNull);
+    expect(_Cache.loadCurrent(), isNull);
+    await session.logout();
+    school.courses.last.succeed(fresh);
+    await t.pump();
+    expect(_Cache.loadCourse('1152'), isNull);
+  });
+
+  testWidgets('leave page and clear cache', (WidgetTester t) async {
+    await open(t);
+    await accept(t);
+    final NavigatorState nav = Navigator.of(score.context);
+    unawaited(
+      nav.push(MaterialPageRoute<void>(builder: (_) => const SizedBox())),
     );
-    await tester.pump();
-    expect(CourseData.load(AccountCourseCache.tag('A', '1142')), isNull);
-    expect(CourseData.load(AccountCourseCache.tag('B', '1142')), isNull);
+    await t.pumpAndSettle();
+    school.grades.single.fail();
+    await t.pump();
+    nav.pop();
+    await t.pumpAndSettle();
+    expect(report().scoreData, saved);
+    expect(_Cache.loadScore('115_1'), saved);
+    await t.pumpWidget(const SizedBox());
+    school.courses.single.succeed(fresh);
+    await t.pump();
+    expect(_Cache.loadCurrent(), fresh);
+
+    final _Notifications notifications = _Notifications();
+    const String reminder = 'ap_common.course_notify_data_1151';
+    const String custom = 'ap_common.custom_course_data_1151';
+    prefs.values[reminder] = 'old';
+    prefs.values[custom] = 'custom';
+    prefs.rejectedKey = reminder;
+    final Future<CourseData?> lateReply = homeRefresh();
+    await expectLater(_Cache.clear(notifications), throwsStateError);
+    school.courses.last.succeed(cached);
+    expect(await lateReply, isNull);
+    expect(notifications.cancelled, isTrue);
+    expect(_Cache.loadCurrent(), isNull);
+    expect(_Cache.loadSemesters(), isNull);
+    expect(_Cache.loadScoreSemesters(), isNull);
+    expect(_Cache.loadScore('115_1'), isNull);
+    prefs.rejectedKey = null;
+    await _Cache.clear(notifications);
+    expect(prefs.values, isNot(contains(reminder)));
+    expect(prefs.values[custom], 'custom');
   });
 }

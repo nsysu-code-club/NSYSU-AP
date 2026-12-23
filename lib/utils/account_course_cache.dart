@@ -1,181 +1,249 @@
-import 'dart:convert';
-
 import 'package:ap_common/ap_common.dart';
 import 'package:ap_common_plugin/ap_common_plugin.dart';
-import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
-import 'package:nsysu_ap/utils/legacy_course_adoption.dart';
+import 'package:nsysu_ap/config/constants.dart';
+import 'package:nsysu_ap/utils/course_time_config.dart';
 import 'package:nsysu_ap/utils/preference_writes.dart';
+import 'package:nsysu_ap/utils/school_login_session.dart';
+import 'package:nsysu_ap/utils/utils.dart';
+import 'package:nsysu_crawler/nsysu_crawler.dart' show SelcrsHelper;
 
-class CourseCacheUpdate {
-  const CourseCacheUpdate(this.tag, this.isLatest);
+class _Refresh {
+  _Refresh(this.client, this.attempt);
 
-  final String tag;
-  final bool Function() isLatest;
+  final SelcrsHelper client;
+  final int attempt;
+  String? previousSemester;
+  final List<bool Function()> readers = <bool Function()>[];
+  late final Future<CourseData?> result;
 }
 
-/// Official timetables are disposable. Custom courses and their display and
-/// notification settings use the same account tag but survive a logout.
+/// One verified account at a time. Custom courses belong to the device.
 class AccountCourseCache {
-  static const String _coursePrefix = '${ApConstants.packageName}.course_data_';
-  static const String _notifyPrefix =
-      '${ApConstants.packageName}.course_notify_data_';
-  static const String _accountTag = 'account-v1.';
-  static Future<void>? _pending;
-  static final Map<String, Object> _requests = <String, Object>{};
-  static final ValueNotifier<CourseCacheUpdate?> _changes =
-      ValueNotifier<CourseCacheUpdate?>(null);
-
-  static ValueListenable<CourseCacheUpdate?> get changes => _changes;
-
-  /// Routes requesting the same account and semester share the latest request.
-  static bool Function() beginRefresh(String account, String semester) {
-    final String key = tag(account, semester);
-    _requests[key] = Object();
-    return _track(key);
-  }
-
-  static bool Function() _track(String key) {
-    final Object? request = _requests[key];
-    return () => identical(_requests[key], request);
-  }
-
-  static String tag(String account, String semester) {
-    final String normalized = account.trim().toUpperCase();
-    if (normalized.isEmpty) throw ArgumentError.value(account, 'account');
-    return '$_accountTag${sha256.convert(utf8.encode(normalized))}.$semester';
-  }
+  static const String _prefix = ApConstants.packageName;
+  static final PreferenceWriteQueue _enqueue = PreferenceWriteQueue();
 
   static String get currentSemester => PreferenceUtil.instance.getString(
     ApConstants.currentSemesterCode,
     ApConstants.semesterLatest,
   );
 
-  /// Claims pre-account course rows once, after school authentication.
-  static Future<void> adoptLegacy(String account) {
-    final String owner = tag(account, '');
-    return runExclusive(
-      () => LegacyCourseAdoption.run(PreferenceUtil.instance, owner),
+  static const String _preview = '$_prefix.study_preview.';
+  static String? _refreshedSemester;
+  static bool refreshedSince(int revision, String semester) =>
+      changes.value != revision && _refreshedSemester == semester;
+  static final ValueNotifier<int> changes = ValueNotifier<int>(0);
+  static final Map<String, _Refresh> _requests = <String, _Refresh>{};
+
+  static Future<CourseData?> refreshToday(SchoolLoginSession session) {
+    final String term = PreferenceUtil.instance.getString(
+      Constants.defaultCourseSemesterCode,
+      currentSemester,
     );
+    return refresh(session, Utils.semesterCodeOrCurrent(term), isCurrent: null);
   }
 
-  static CourseData? loadCurrent(String account) {
-    final String currentTag = tag(account, currentSemester);
+  // A response may still be needed by Home after the timetable changes terms.
+  static Future<CourseData?> refresh(
+    SchoolLoginSession session,
+    String semester, {
+    required bool Function()? isCurrent,
+  }) {
+    final SelcrsHelper? client = session.authenticatedClient;
+    if (client == null) return Future<CourseData?>.value();
+    final int attempt = session.loginAttempt;
+    final _Refresh? pending = _requests[semester];
+    final _Refresh request =
+        pending != null &&
+            identical(pending.client, client) &&
+            pending.attempt == attempt
+        ? pending
+        : _Refresh(client, attempt);
+    if (isCurrent == null) {
+      // Today's schedule remains relevant even when the route closes.
+      request.previousSemester ??= currentSemester;
+    } else {
+      request.readers.add(isCurrent);
+    }
+    if (identical(request, pending)) return request.result;
+    _requests[semester] = request;
+    bool current() =>
+        identical(_requests[semester], request) &&
+        session.isCurrentAttempt(attempt) &&
+        identical(session.authenticatedClient, client) &&
+        (request.previousSemester != null ||
+            request.readers.any((bool Function() valid) => valid()));
+
+    Future<CourseData?> fetch() async {
+      try {
+        final ApiResult<CourseData> result = await client.getCourseData(
+          username: session.account,
+          timeCodeConfig: courseTimeConfig(),
+          semester: semester,
+        );
+        if (!current() || result is! ApiSuccess<CourseData>) return null;
+        final CourseData data = result.data;
+        if (semester != currentSemester &&
+            request.previousSemester == currentSemester) {
+          await PreferenceUtil.instance.setString(
+            ApConstants.currentSemesterCode,
+            semester,
+          );
+        }
+        await save(
+          semester: semester,
+          official: data,
+          displayed: data.mergeCustom(loadCustom(semester).courses),
+          isCurrent: current,
+        );
+        return current() ? data : null;
+      } catch (error) {
+        debugPrint('Timetable refresh failed: ${error.runtimeType}');
+        return null;
+      } finally {
+        if (identical(_requests[semester], request)) _requests.remove(semester);
+      }
+    }
+
+    return request.result = fetch();
+  }
+
+  static T? _read<T>(String name, T Function(String) decode) {
     try {
-      final CourseData? official = CourseData.load(currentTag);
-      return official?.mergeCustom(CustomCourseData.load(currentTag).courses);
-    } catch (error) {
-      // A stored value may be valid JSON with fields of the wrong type.
-      if (error is FormatException || error is TypeError) return null;
-      rethrow;
+      final String raw = PreferenceUtil.instance.getStringSecurity(
+        '$_preview$name',
+        '',
+      );
+      return raw.isEmpty ? null : decode(raw);
+    } catch (_) {
+      // Invalid or unreadable data must not prevent an online refresh.
+      return null;
     }
   }
 
-  /// The native widget is device-wide. Serialize its writes with logout so a
-  /// delayed platform or preferences write cannot restore a previous account.
+  static Future<void> _store(String name, String raw) async {
+    try {
+      await PreferenceWrites(
+        PreferenceUtil.instance,
+      ).setStringSecurity('$_preview$name', raw);
+    } catch (error) {
+      debugPrint('Study cache unavailable: ${error.runtimeType}');
+    }
+  }
+
+  static SemesterData? _semesters(String name) {
+    final SemesterData? data = _read(name, SemesterData.fromRawJson);
+    if (data == null ||
+        data.data.isEmpty ||
+        data.currentIndex < 0 ||
+        data.currentIndex >= data.data.length) {
+      return null;
+    }
+    return data;
+  }
+
+  static SemesterData? loadSemesters() => _semesters('course_terms');
+
+  static Future<void> saveSemesters(SemesterData data) =>
+      _enqueue(() => _store('course_terms', data.toRawJson()));
+
+  static SemesterData? loadScoreSemesters() => _semesters('score_terms');
+
+  static Future<void> saveScoreSemesters(SemesterData data) =>
+      _enqueue(() => _store('score_terms', data.toRawJson()));
+
+  static ScoreData? loadScore(String semester) =>
+      _read('score_$semester', ScoreData.fromRawJson);
+
+  static Future<void> saveScore(String semester, ScoreData data) =>
+      _enqueue(() => _store('score_$semester', data.toRawJson()));
+
+  static CourseData? loadCourse(String semester) {
+    try {
+      return CourseData.load(semester);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static CustomCourseData loadCustom(String semester) {
+    try {
+      return CustomCourseData.load(semester);
+    } catch (_) {
+      return CustomCourseData(tag: semester);
+    }
+  }
+
+  static CourseData? loadCurrent() {
+    final String semester = currentSemester;
+    return loadCourse(semester)?.mergeCustom(loadCustom(semester).courses);
+  }
+
   static Future<void> save({
-    required String account,
     required String semester,
-    required CourseData official,
+    CourseData? official,
     required CourseData displayed,
     required bool Function() isCurrent,
-  }) => runExclusive(() async {
+  }) => _enqueue(() async {
     if (!isCurrent()) return;
-    final String key = tag(account, semester);
-    await PreferenceUtil.instance.setString(
-      '$_coursePrefix$key',
-      official.toRawJson(),
-    );
-    if (!isCurrent()) return;
-    _changes.value = CourseCacheUpdate(key, _track(key));
-    if (semester == currentSemester) await _showWidget(displayed);
-  });
-
-  static Future<void> showCurrentWidget(
-    CourseData? data, {
-    required bool Function() isCurrent,
-  }) => runExclusive(() async {
-    if (isCurrent()) await _showWidget(data);
-  });
-
-  static Future<void> _showWidget(CourseData? data) =>
-      data == null || data.courses.isEmpty
-      ? ApCommonPlugin.clearCourseWidget()
-      : ApCommonPlugin.updateCourseWidget(data);
-
-  static Future<void> logout(String account) =>
-      _clearOfficial(account, clearWidget: true);
-
-  /// Retry a previous account's cleanup while another account may own the
-  /// device-wide widget.
-  static Future<void> clearOfficialForAccount(String account) =>
-      _clearOfficial(account, clearWidget: false);
-
-  static Future<void> _clearOfficial(
-    String account, {
-    required bool clearWidget,
-  }) {
-    final String? owner = account.trim().isEmpty ? null : tag(account, '');
-    if (owner != null) {
-      _requests.removeWhere((String key, _) => key.startsWith(owner));
+    if (official != null) {
+      await PreferenceUtil.instance.setString(
+        '$_prefix.course_data_$semester',
+        official.toRawJson(),
+      );
     }
-    return runExclusive(() async {
-      try {
-        if (owner == null) return;
-        final bool ownsLegacy = LegacyCourseAdoption.hasPendingClaim(
-          PreferenceUtil.instance,
-          owner,
-        );
-        await _removeKeys(
-          (String key) =>
-              key.startsWith('$_coursePrefix$owner') ||
-              (ownsLegacy && LegacyCourseAdoption.isLegacyOfficialKey(key)),
-        );
-      } finally {
-        if (clearWidget) await ApCommonPlugin.clearCourseWidget();
+    if (semester != currentSemester || !isCurrent()) return;
+    _refreshedSemester = official == null ? null : semester;
+    changes.value++;
+    try {
+      if (displayed.courses.isEmpty) {
+        await ApCommonPlugin.clearCourseWidget();
+      } else {
+        await ApCommonPlugin.updateCourseWidget(displayed);
       }
-    });
-  }
+    } catch (error) {
+      debugPrint('Course widget unavailable: ${error.runtimeType}');
+    }
+  });
 
-  /// OS notification IDs are device-wide, including reminders from older
-  /// versions that used only a semester as their tag.
-  static Future<void> clearAllNotifications(NotificationUtil notifications) =>
-      runExclusive(() async {
-        await notifications.cancelAll();
-        await _removeKeys((String key) => key.startsWith(_notifyPrefix));
+  // Keep device settings and custom_course_data_<semester> intact.
+  static bool _isAccountData(String key) =>
+      key.startsWith(_preview) ||
+      key == '${_prefix}semester_data' ||
+      const <String>{
+        Constants.prefCourseData,
+        Constants.prefScoreData,
+        Constants.prefUserInfo,
+        Constants.prefLeaveData,
+        Constants.prefSemesterData,
+        Constants.prefCourseNotifyData,
+        Constants.prefCourseVibrateData,
+        Constants.prefBusReservationsData,
+        Constants.prefBusNotifyData,
+      }.contains(key) ||
+      key.startsWith('$_prefix.course_data_') ||
+      key.startsWith('$_prefix.score_data_') ||
+      key.startsWith('$_prefix.course_notify_data_') ||
+      key.startsWith('$_prefix.course_invisible_') ||
+      key.startsWith('$_prefix.course_preferred_visible_');
+
+  static Future<void> clear(NotificationUtil notifications) =>
+      _enqueue(() async {
+        _requests.clear();
+        _refreshedSemester = null;
+        await Future.wait<void>(<Future<void>>[
+          ApCommonPlugin.clearCourseWidget(),
+          if (notifications.isSupport) notifications.cancelAll(),
+          _clearPreferences(),
+        ]);
       });
 
-  static Future<void> _removeKeys(bool Function(String) matches) async {
+  static Future<void> _clearPreferences() {
     final PreferenceUtil prefs = PreferenceUtil.instance;
-    final List<String> keys = prefs.getKeys().where(matches).toList();
-    // A rejected platform deletion refreshes the preference cache from disk.
-    // Complete that reconciliation before mutating the next key.
-    (Object, StackTrace)? failure;
-    for (final String key in keys) {
-      try {
-        await PreferenceWrites.remove(prefs, key);
-      } catch (error, stack) {
-        failure ??= (error, stack);
-      }
-    }
-    if (failure != null) Error.throwWithStackTrace(failure.$1, failure.$2);
-  }
-
-  /// Serializes migrations, course writes, reminders and logout.
-  static Future<void> runExclusive(Future<void> Function() operation) {
-    final Future<void> result = (_pending ?? Future<void>.value()).then(
-      (_) => operation(),
-    );
-    late final Future<void> tail;
-    void release() {
-      if (identical(_pending, tail)) _pending = null;
-    }
-
-    tail = result.then<void>(
-      (_) => release(),
-      onError: (Object _) => release(),
-    );
-    _pending = tail;
-    return result;
+    final PreferenceWrites store = PreferenceWrites(prefs);
+    return PreferenceWrites.cleanup(<AsyncCallback>[
+      for (final String key in prefs.getKeys().where(_isAccountData))
+        () => store.remove(key, allowMissing: false),
+    ]);
   }
 }

@@ -8,40 +8,85 @@ import 'package:nsysu_crawler/nsysu_crawler.dart';
 
 enum SchoolLoginProgress { idle, authenticating, loadingProfile }
 
-enum SchoolLoginPreferenceChange {
-  enableRememberPassword,
-  disableRememberPassword,
-  disableAutoLogin,
+class SchoolLoginFailure {
+  const SchoolLoginFailure(this.result);
+
+  final ApiResult<GeneralResponse>? result;
+
+  bool get requiresLogin => switch (result) {
+    ApiError<GeneralResponse>(:final GeneralResponse response) =>
+      response.statusCode == 400 ||
+          response.statusCode == SelcrsHelper.identityRetriesExhausted,
+    _ => false,
+  };
+
+  String get message => switch (result) {
+    ApiFailure<GeneralResponse>(:final DioException exception) =>
+      exception.i18nMessage ?? ap.unknownError,
+    ApiError<GeneralResponse>() =>
+      requiresLogin ? ap.loginFail : ap.unknownError,
+    _ => ap.somethingError,
+  };
+}
+
+typedef _LoginResult = ApiResult<GeneralResponse>?;
+
+/// Keep credentials only while the school request is outstanding.
+class _PendingLogin {
+  _PendingLogin(this.account, this.password);
+
+  final String account;
+  final String password;
+  final Completer<_LoginResult> result = Completer<_LoginResult>();
 }
 
 /// A saved profile may be displayed while school authentication is pending.
 /// Only a successful login on the current client grants access to school APIs.
 class SchoolLoginSession extends ChangeNotifier {
   SchoolLoginSession(
-    this._preferences, {
-    required Future<void> Function(String account) adoptLegacyCourses,
+    this._prefs, {
+    Future<void> Function(String previousAccount)? clearAccountData,
     SelcrsHelper Function()? newClient,
-  }) : _adoptLegacyCourses = adoptLegacyCourses,
+    this.onProfileResult,
+    this.onAuthenticated,
+  }) : _clearAccountData = clearAccountData,
        _newClient = newClient ?? SelcrsHelper.startSession;
 
-  final PreferenceUtil _preferences;
-  final Future<void> Function(String account) _adoptLegacyCourses;
+  final void Function(ApiResult<UserInfo>)? onProfileResult;
+  final void Function(SchoolLoginSession)? onAuthenticated;
+  final PreferenceUtil _prefs;
+  late final PreferenceWrites _store = PreferenceWrites(_prefs);
+  _PendingLogin? _pending;
+  bool _automatic = false;
+  final Future<void> Function(String previousAccount)? _clearAccountData;
   final SelcrsHelper Function() _newClient;
   SelcrsHelper? _client;
   String _account = '';
   bool _isAuthenticated = false;
-  bool _saveProfile = false;
-  bool _restoreRevoked = false;
-  bool _rememberPasswordRevoked = false;
-  Future<void>? _preferenceWrite;
-  SchoolLoginPreferenceChange? _pendingPreferenceChange;
+  bool _needsConfirmation = false;
+  bool _autoLoginRevoked = false;
+  bool _passwordRejected = false;
   bool _hasLiveProfile = false;
   int _loginAttempt = 0;
   SchoolLoginProgress _progress = SchoolLoginProgress.idle;
   UserInfo? _profile;
   int _profileRevision = 0;
-  Future<void> _writes = Future<void>.value();
+  final PreferenceWriteQueue _write = PreferenceWriteQueue();
 
+  SchoolLoginFailure? _restoreFailure;
+  SchoolLoginFailure? get restoreFailure => _restoreFailure;
+
+  void dismissRestoreFailure() {
+    _restoreFailure = null;
+    notifyListeners();
+  }
+
+  // Only a saved automatic session may preview data before authentication.
+  // A typed username on the login form must never grant cache access.
+  String? get previewAccount =>
+      _account.isNotEmpty && (_isAuthenticated || _automatic) ? _account : null;
+
+  bool get needsConfirmation => _needsConfirmation;
   bool get isAuthenticated => _isAuthenticated;
   SelcrsHelper? get authenticatedClient => _isAuthenticated ? _client : null;
   UserInfo? get profile => _profile;
@@ -50,190 +95,195 @@ class SchoolLoginSession extends ChangeNotifier {
   int get loginAttempt => _loginAttempt;
   bool isCurrentAttempt(int attempt) =>
       _client != null && attempt == _loginAttempt;
-  SchoolLoginProgress get progress => _progress;
-  bool get autoLoginRevoked => _restoreRevoked;
-  SchoolLoginPreferenceChange? get pendingPreferenceChange =>
-      _pendingPreferenceChange;
-  Future<void>? get preferenceWrite => _preferenceWrite;
+  bool canEditProfile(String account, int attempt) =>
+      _hasLiveProfile &&
+      isCurrentAttempt(attempt) &&
+      account.trim().toUpperCase() == _account;
 
-  String get rememberedPassword {
-    if (_rememberPasswordRevoked ||
-        !_preferences.getBool(Constants.prefRememberPassword, true)) {
-      return '';
-    }
+  SchoolLoginProgress get progress => _progress;
+
+  String get rememberedPassword =>
+      _passwordRejected ? '' : _readSavedPassword();
+
+  String _readSavedPassword() {
     try {
-      return _preferences.getStringSecurity(Constants.prefPassword, '');
+      return _prefs.getStringSecurity(Constants.prefPassword, '');
     } catch (error) {
       debugPrint('Could not read remembered login: ${error.runtimeType}');
       return '';
     }
   }
 
-  /// Restores the snapshot and returns the login result as soon as the school
-  /// responds. [loadProfile] can supply the app's normal refresh handling.
-  Future<ApiResult<GeneralResponse>?> restore({
-    Future<void> Function()? loadProfile,
-  }) async {
-    if (_restoreRevoked ||
-        !_preferences.getBool(Constants.prefAutoLogin, false)) {
-      return null;
+  Future<void> restoreInBackground() async {
+    try {
+      await restore();
+    } catch (error) {
+      // The session publishes the failure to every route via the banner.
+      debugPrint('Automatic login failed: ${error.runtimeType}');
     }
-    final String username = _preferences.getString(Constants.prefUsername, '');
-    final String password = rememberedPassword;
-    if (username.isEmpty || password.isEmpty) return null;
-    return _login(
-      username,
-      password,
-      automatic: true,
-      loadProfile: loadProfile ?? refreshProfile,
-      autoLogin: true,
-      rememberPassword: true,
-    );
   }
 
-  /// Verifies the submitted credentials. Supplying [loadProfile] keeps the
-  /// subsequent refresh running when the login page closes.
-  Future<ApiResult<GeneralResponse>?> login({
+  Future<_LoginResult> restore() {
+    if (_autoLoginRevoked || !_prefs.getBool(Constants.prefAutoLogin, false)) {
+      return Future<_LoginResult>.value();
+    }
+    final String username = _savedAccount;
+    final String password = rememberedPassword;
+    if (username.isEmpty || password.isEmpty) {
+      return Future<_LoginResult>.value();
+    }
+    return _start(username, password, restoring: true);
+  }
+
+  static String normalizeUsername(String input) =>
+      input.replaceAll(' ', '').toUpperCase();
+
+  Future<_LoginResult> login({
     required String username,
     required String password,
-    required bool autoLogin,
-    required bool rememberPassword,
-    Future<void> Function()? loadProfile,
-  }) => _login(
-    username,
-    password,
-    automatic: false,
-    loadProfile: loadProfile,
-    autoLogin: autoLogin,
-    rememberPassword: rememberPassword,
-  );
+  }) => _start(normalizeUsername(username), password, restoring: false);
 
-  Future<ApiResult<GeneralResponse>?> _login(
-    String username,
+  Future<_LoginResult> _start(
+    String account,
     String password, {
-    required bool automatic,
-    required Future<void> Function()? loadProfile,
-    required bool autoLogin,
-    required bool rememberPassword,
-  }) async {
-    final String account = username.trim().toUpperCase();
-    final SelcrsHelper client = _newClient();
-    final int attempt = ++_loginAttempt;
-    _client = client;
-    _account = account;
-    _saveProfile = autoLogin;
-    _isAuthenticated = false;
-    _hasLiveProfile = false;
-    _profile = automatic ? _readProfile(account) : null;
-    _progress = loadProfile == null
-        ? SchoolLoginProgress.idle
-        : SchoolLoginProgress.authenticating;
-    notifyListeners();
-    if (!isCurrentAttempt(attempt)) return null;
+    required bool restoring,
+  }) {
+    final _PendingLogin? pending = _pending;
+    if (pending != null &&
+        pending.account == account &&
+        pending.password == password) {
+      // A manual submit takes over feedback for the existing request.
+      if (!restoring) _automatic = false;
+      return pending.result.future;
+    }
+    final _PendingLogin request = _PendingLogin(account, password);
+    _pending = request;
+    request.result.complete(_login(request, restoring));
+    return request.result.future;
+  }
 
+  Future<_LoginResult> _login(_PendingLogin request, bool restoring) async {
+    final String account = request.account;
+    final SelcrsHelper client = _newClient();
+    _reset(client);
+    final int attempt = _loginAttempt;
+    _automatic = restoring;
+    if (_automatic) {
+      _account = account;
+      _profile = _readProfile();
+    }
+    _progress = SchoolLoginProgress.authenticating;
+    notifyListeners();
+    ApiResult<GeneralResponse>? result;
     try {
-      if (!automatic) {
-        await _write(() async {
-          if (!isCurrentAttempt(attempt)) return;
-          // Keep an existing opt-in for this account while a retry is pending.
-          // Replacement credentials are saved only after school verification.
-          if (!autoLogin || _savedAccount != account) await _forgetSnapshot();
-        });
-        if (!isCurrentAttempt(attempt)) return null;
-      }
-      final ApiResult<GeneralResponse> result = await client.login(
+      if (!isCurrentAttempt(attempt)) return null;
+      result = await client.login(
         username: account,
-        password: password,
+        password: request.password,
       );
       if (!isCurrentAttempt(attempt)) return null;
+      _pending = null;
+      final int? code = result is ApiError<GeneralResponse>
+          ? result.response.statusCode
+          : null;
+      _needsConfirmation = _automatic && code == 401;
+      if (code == 400 && !restoring && _matchesSavedCredentials(request)) {
+        await _write(() async {
+          // Account or password writes from an earlier attempt may still be
+          // pending. Recheck before removing any persisted credentials.
+          if (!isCurrentAttempt(attempt) ||
+              !_matchesSavedCredentials(request)) {
+            return;
+          }
+          _autoLoginRevoked = true;
+          _passwordRejected = true;
+          await _clearCredentials();
+        });
+      }
+      if (restoring && code == 400) {
+        // A manual submit can own the toast for a rejected saved password.
+        final bool manual = !_automatic;
+        _autoLoginRevoked = true;
+        _passwordRejected = true;
+        final Future<void> revoke = _write(_clearCredentials);
+        if (manual) {
+          _account = '';
+          _profile = null;
+          _finishProgress();
+        } else {
+          _clearSession();
+          _restoreFailure = SchoolLoginFailure(result);
+          notifyListeners();
+        }
+        await revoke;
+        return manual && isCurrentAttempt(attempt) ? result : null;
+      }
       if (result is ApiSuccess<GeneralResponse>) {
-        // Reserve the verified owner before a later sign-in can claim the data.
-        try {
-          await _adoptLegacyCourses(account);
-        } catch (error) {
-          // The same owner can retry on their next verified login.
-          debugPrint('Could not migrate saved courses: ${error.runtimeType}');
-        }
-        if (!isCurrentAttempt(attempt)) return null;
-        if (!automatic) {
-          await _write(() async {
-            final bool remember = rememberPassword || autoLogin;
-            final List<Future<void> Function()>
-            updates = <Future<void> Function()>[
-              // A stopped account change must never leave mixed credentials.
-              if (_savedAccount != account || !remember)
-                () => _removePreference(Constants.prefPassword),
-              () => PreferenceWrites.setString(
-                _preferences,
-                Constants.prefUsername,
-                account,
-              ),
-              () => PreferenceWrites.setBool(
-                _preferences,
-                Constants.prefRememberPassword,
-                remember,
-              ),
-              if (remember)
-                () => PreferenceWrites.setStringSecurity(
-                  _preferences,
-                  Constants.prefPassword,
-                  password,
-                ),
-              () => _preferences.setBool(Constants.prefIsOfflineLogin, false),
-              () => PreferenceWrites.setBool(
-                _preferences,
-                Constants.prefAutoLogin,
-                autoLogin,
-              ),
-            ];
-            for (final Future<void> Function() update in updates) {
-              if (!isCurrentAttempt(attempt)) return;
-              await update();
-            }
-          });
+        if (!restoring) {
+          try {
+            await _saveCredentials(request, attempt);
+          } catch (_) {
+            // The crawler already signed in. Retire its shared credentials
+            // without invalidating the current form's error notification.
+            if (isCurrentAttempt(attempt)) _client = _newClient();
+            rethrow;
+          }
           if (!isCurrentAttempt(attempt)) return null;
-        }
-        if (!automatic) {
-          _restoreRevoked = !autoLogin;
-          _rememberPasswordRevoked = !(rememberPassword || autoLogin);
+          _account = account;
+          _autoLoginRevoked = false;
+          _passwordRejected = false;
         }
         _isAuthenticated = true;
-        if (loadProfile != null) _progress = SchoolLoginProgress.loadingProfile;
-        notifyListeners();
-        if (loadProfile != null &&
-            isCurrentAttempt(attempt) &&
-            _progress == SchoolLoginProgress.loadingProfile) {
-          unawaited(_loadProfile(attempt, loadProfile));
-        }
+        onAuthenticated?.call(this);
+        unawaited(refreshProfile());
       }
       return isCurrentAttempt(attempt) ? result : null;
     } finally {
+      if (identical(_pending, request)) _pending = null;
       if (isCurrentAttempt(attempt) &&
           _progress == SchoolLoginProgress.authenticating) {
+        if (_automatic && !_isAuthenticated && !_needsConfirmation) {
+          _restoreFailure = SchoolLoginFailure(result);
+        }
         _finishProgress();
       }
     }
   }
+
+  Future<void> _saveCredentials(
+    _PendingLogin request,
+    int attempt,
+  ) => _write(() async {
+    if (!isCurrentAttempt(attempt)) return;
+    final String account = request.account;
+    final String previous = _savedAccount;
+    // Clear the old account before publishing the new username.
+    if (previous != account) {
+      _autoLoginRevoked = true;
+      await _forgetSnapshot();
+      if (!isCurrentAttempt(attempt)) return;
+      await _clearAccountData?.call(previous);
+    }
+    final List<AsyncCallback> updates = <AsyncCallback>[
+      // A stopped account change must never leave mixed credentials.
+      if (previous != account) () => _store.remove(Constants.prefPassword),
+      () => _store.setString(Constants.prefUsername, account),
+      () => _store.setStringSecurity(Constants.prefPassword, request.password),
+      () => _store.setBool(Constants.prefAutoLogin, true),
+    ];
+    for (final AsyncCallback update in updates) {
+      if (!isCurrentAttempt(attempt)) return;
+      await update();
+    }
+  });
+
+  bool _matchesSavedCredentials(_PendingLogin request) =>
+      request.account == _savedAccount &&
+      request.password.isNotEmpty &&
+      request.password == _readSavedPassword();
 
   String get _savedAccount =>
-      _preferences.getString(Constants.prefUsername, '').trim().toUpperCase();
-
-  Future<void> _loadProfile(
-    int attempt,
-    Future<void> Function() loadProfile,
-  ) async {
-    final int startingRevision = _profileRevision;
-    try {
-      await loadProfile();
-    } catch (error) {
-      debugPrint('Could not refresh profile: ${error.runtimeType}');
-    } finally {
-      // A later refresh owns the loading indicator until its request settles.
-      if (isCurrentAttempt(attempt) && _profileRevision == startingRevision) {
-        _finishProgress();
-      }
-    }
-  }
+      _prefs.getString(Constants.prefUsername, '').trim().toUpperCase();
 
   void _finishProgress() {
     if (_progress == SchoolLoginProgress.idle) return;
@@ -241,68 +291,77 @@ class SchoolLoginSession extends ChangeNotifier {
     notifyListeners();
   }
 
-  UserInfo? _decodeSavedProfile() {
-    final String raw = _preferences.getStringSecurity(
-      Constants.prefAutoLoginProfile,
-      '',
-    );
-    if (raw.isEmpty) return null;
-    final UserInfo data = UserInfo.fromRawJson(raw);
-    if (data.id.trim().isEmpty) throw const FormatException('Missing account');
-    return data;
-  }
-
-  bool _isMalformed(Object error) =>
-      error is FormatException || error is TypeError || error is ArgumentError;
-
-  UserInfo? _readProfile(String account) {
+  UserInfo? _readProfile({bool repairing = false}) {
     try {
-      final UserInfo? data = _decodeSavedProfile();
-      return data?.id.trim().toUpperCase() == account ? data : null;
+      final String raw = _prefs.getStringSecurity(
+        Constants.prefAutoLoginProfile,
+        '',
+      );
+      if (raw.isEmpty) return null;
+      final UserInfo data = UserInfo.fromRawJson(raw);
+      if (data.id.trim().isEmpty) {
+        throw const FormatException('Missing account');
+      }
+      return data.id.trim().toUpperCase() == _account ? data : null;
     } catch (error) {
-      debugPrint('Could not read saved profile: ${error.runtimeType}');
-      if (_isMalformed(error)) unawaited(_write(_removeMalformedProfile));
+      if (error is FormatException ||
+          error is TypeError ||
+          error is ArgumentError) {
+        if (repairing) rethrow;
+        unawaited(_write(_removeMalformedProfile));
+      }
       return null;
     }
   }
 
+  // An earlier queued write may have already repaired the stored value.
   Future<void> _removeMalformedProfile() async {
-    // An earlier, queued write may already have repaired the stored value.
     try {
-      _decodeSavedProfile();
-    } catch (error) {
-      if (!_isMalformed(error)) rethrow;
-      await _removePreference(Constants.prefAutoLoginProfile);
+      _readProfile(repairing: true);
+    } catch (_) {
+      await _store.remove(Constants.prefAutoLoginProfile);
     }
   }
 
-  Future<ApiResult<UserInfo>?> refreshProfile() => _updateProfile();
+  Future<ApiResult<UserInfo>?> refreshProfile() async {
+    final int attempt = _loginAttempt;
+    try {
+      final ApiResult<UserInfo>? result = await _fetchProfile(null);
+      if (result != null && isCurrentAttempt(attempt)) {
+        onProfileResult?.call(result);
+      }
+      return result;
+    } catch (error) {
+      debugPrint('Could not refresh profile: ${error.runtimeType}');
+      return null;
+    }
+  }
 
   Future<ApiResult<UserInfo>?> changeEmail({
     required String newEmail,
     required String account,
     required int attempt,
   }) async {
-    if (!hasLiveProfile ||
-        !isCurrentAttempt(attempt) ||
-        account.trim().toUpperCase() != _account) {
-      return null;
-    }
-    return _updateProfile(newEmail: newEmail);
+    if (!canEditProfile(account, attempt)) return null;
+    return _fetchProfile(newEmail);
   }
 
-  Future<ApiResult<UserInfo>?> _updateProfile({String? newEmail}) async {
-    final SelcrsHelper? client = _client;
-    if (!_isAuthenticated || client == null) return null;
+  Future<ApiResult<UserInfo>?> _fetchProfile(String? newEmail) async {
+    final SelcrsHelper? client = authenticatedClient;
+    if (client == null) return null;
     final int attempt = _loginAttempt;
     final int revision = ++_profileRevision;
+    bool current() => isCurrentAttempt(attempt) && revision == _profileRevision;
     try {
+      if (newEmail == null) {
+        _progress = SchoolLoginProgress.loadingProfile;
+        notifyListeners();
+        if (!current()) return null;
+      }
       final ApiResult<UserInfo> result = newEmail == null
           ? await client.getUserInfo()
           : await client.changeMail(mail: newEmail);
-      if (!isCurrentAttempt(attempt) || revision != _profileRevision) {
-        return null;
-      }
+      if (!current()) return null;
       if (result case ApiSuccess<UserInfo>(:final UserInfo data)) {
         if (data.id.trim().toUpperCase() != _account ||
             data.id.trim().isEmpty) {
@@ -311,174 +370,72 @@ class SchoolLoginSession extends ChangeNotifier {
         _profile = data;
         _hasLiveProfile = true;
         notifyListeners();
-        if (_saveProfile) {
-          try {
-            await _write(() async {
-              if (!isCurrentAttempt(attempt) ||
-                  revision != _profileRevision ||
-                  !_saveProfile) {
-                return;
-              }
-              await _preferences.setStringSecurity(
-                Constants.prefAutoLoginProfile,
-                data.toRawJson(),
-              );
-            });
-          } catch (error) {
-            debugPrint('Could not save profile: ${error.runtimeType}');
-          }
+        try {
+          await _write(() async {
+            if (!current()) return;
+            await _prefs.setStringSecurity(
+              Constants.prefAutoLoginProfile,
+              data.toRawJson(),
+            );
+          });
+        } catch (error) {
+          debugPrint('Could not save profile: ${error.runtimeType}');
         }
       }
-      return isCurrentAttempt(attempt) && revision == _profileRevision
-          ? result
-          : null;
+      return current() ? result : null;
     } finally {
-      if (isCurrentAttempt(attempt) &&
-          revision == _profileRevision &&
-          _progress == SchoolLoginProgress.loadingProfile) {
+      if (current() && _progress == SchoolLoginProgress.loadingProfile) {
         _finishProgress();
       }
     }
   }
 
-  Future<void> setRememberPassword(bool remember) {
-    if (remember) {
-      return _changePreference(
-        SchoolLoginPreferenceChange.enableRememberPassword,
-        () => PreferenceWrites.setBool(
-          _preferences,
-          Constants.prefRememberPassword,
-          true,
-        ),
-      );
-    }
-    _rememberPasswordRevoked = true;
-    return _changePreference(
-      SchoolLoginPreferenceChange.disableRememberPassword,
-      () async {
-        try {
-          await _forgetSnapshot();
-        } finally {
-          try {
-            await _removePreference(Constants.prefPassword);
-          } finally {
-            await PreferenceWrites.setBool(
-              _preferences,
-              Constants.prefRememberPassword,
-              false,
-            );
-          }
-        }
-      },
-    );
-  }
-
-  Future<void> disableAutoLogin() => _changePreference(
-    SchoolLoginPreferenceChange.disableAutoLogin,
-    _forgetSnapshot,
-  );
-
-  Future<void> _changePreference(
-    SchoolLoginPreferenceChange change,
-    Future<void> Function() operation,
-  ) {
-    _pendingPreferenceChange = change;
-    final Future<void> saved = _preferenceWrite = _write(operation);
-    unawaited(
-      saved.then<void>(
-        (_) {
-          if (_preferenceWrite != saved) return;
-          _preferenceWrite = null;
-          _pendingPreferenceChange = null;
-          if (change == SchoolLoginPreferenceChange.enableRememberPassword) {
-            _rememberPasswordRevoked = false;
-          }
-          notifyListeners();
-        },
-        onError: (Object _) {
-          if (_preferenceWrite != saved) return;
-          _preferenceWrite = null;
-          notifyListeners();
-        },
-      ),
-    );
-    if (change == SchoolLoginPreferenceChange.enableRememberPassword) {
-      notifyListeners();
-    } else {
-      _stopAutoLogin();
-    }
-    return saved;
-  }
-
-  void _stopAutoLogin() {
-    _restoreRevoked = true;
-    _saveProfile = false;
-    if (_isAuthenticated) {
-      if (!_hasLiveProfile) _profile = null;
-      _progress = SchoolLoginProgress.idle;
-      notifyListeners();
-    } else {
-      _clearSession();
-    }
-  }
-
   Future<void> logout() {
-    // Revoke before notifying listeners or queueing the preference cleanup.
-    _restoreRevoked = true;
-    final Future<void> cleared = _write(_forgetSnapshot);
+    _autoLoginRevoked = true;
+    final Future<void> cleared = _write(() async {
+      try {
+        await _forgetSnapshot();
+      } finally {
+        await _clearAccountData?.call(_savedAccount);
+      }
+    });
     _clearSession();
     return cleared;
   }
 
   void _clearSession() {
-    _loginAttempt++;
-    _hasLiveProfile = false;
-    if (_client != null) _newClient();
-    _client = null;
-    _saveProfile = false;
-    _profile = null;
-    _account = '';
-    _progress = SchoolLoginProgress.idle;
-    _isAuthenticated = false;
+    final bool retireClient = _client != null;
+    _reset(null);
+    if (retireClient) _newClient();
     notifyListeners();
   }
 
-  Future<void> _forgetSnapshot() async {
-    try {
-      await PreferenceWrites.setBool(
-        _preferences,
-        Constants.prefAutoLogin,
-        false,
-      );
-    } finally {
-      await _removePreference(Constants.prefAutoLoginProfile);
-    }
+  void _reset(SelcrsHelper? client) {
+    _loginAttempt++;
+    _client = client;
+    if (client == null) _pending = null;
+    _restoreFailure = null;
+    _hasLiveProfile = false;
+    _profile = null;
+    _account = '';
+    _progress = SchoolLoginProgress.idle;
+    _needsConfirmation = false;
+    _isAuthenticated = false;
   }
 
-  Future<void> _removePreference(String key) =>
-      PreferenceWrites.remove(_preferences, key, allowMissing: true);
+  Future<void> _forgetSnapshot() => PreferenceWrites.cleanup(<AsyncCallback>[
+    () => _store.setBool(Constants.prefAutoLogin, false),
+    () => _store.remove(Constants.prefAutoLoginProfile),
+  ]);
 
-  // A logout must remove even a snapshot write that was already in progress.
-  Future<void> _write(Future<void> Function() operation) {
-    final Future<void> result = _writes.then((_) => operation());
-    _writes = result.then<void>(
-      (_) {},
-      onError: (Object error) {
-        debugPrint(
-          'School login preference write failed: ${error.runtimeType}',
-        );
-      },
-    );
-    return result;
-  }
+  Future<void> _clearCredentials() => PreferenceWrites.cleanup(<AsyncCallback>[
+    _forgetSnapshot,
+    () => _store.remove(Constants.prefPassword),
+  ]);
 
   @override
   void dispose() {
-    _loginAttempt++;
-    _preferenceWrite = null;
-    _restoreRevoked = true;
-    _hasLiveProfile = false;
-    _client = null;
+    _reset(null);
     super.dispose();
   }
 }

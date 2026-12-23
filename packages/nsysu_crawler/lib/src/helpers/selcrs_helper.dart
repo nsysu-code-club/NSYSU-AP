@@ -19,6 +19,8 @@ import 'package:nsysu_crawler/src/utils/codec_utils.dart';
 import 'package:sprintf/sprintf.dart';
 
 class SelcrsHelper {
+  static const int identityRetriesExhausted = 403;
+
   static const String baseUrl = 'https://selcrs.nsysu.edu.tw';
 
   static const String courseTimeoutText = '請重新登錄';
@@ -123,6 +125,7 @@ class SelcrsHelper {
   * error status code
   * 400: 帳號密碼錯誤
   * 401: 需要填寫表單
+  * 403: 重試後仍回到學生身分確認頁
   * 1000: 未知錯誤
   * */
   Future<ApiResult<GeneralResponse>> login({
@@ -160,8 +163,12 @@ class SelcrsHelper {
             errorCount: errorCount + 1,
           );
         } else {
+          // A repeated identity form is not an explicit credential rejection.
           return const ApiError<GeneralResponse>(
-            GeneralResponse(statusCode: 400, message: 'score error'),
+            GeneralResponse(
+              statusCode: identityRetriesExhausted,
+              message: 'identity retries exhausted',
+            ),
           );
         }
       } else if (text.contains('資料錯誤請重新輸入')) {
