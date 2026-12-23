@@ -16,6 +16,33 @@ platform :ios do
     )
   end
 
+  lane :development_version do |options|
+    connect_api_key(options)
+    app = Spaceship::ConnectAPI::App.find(ENV.fetch("APP_STORE_CONNECT_BUNDLE_IDENTIFIER"))
+    UI.user_error!("App not found in App Store Connect") unless app
+
+    # Approved versions can be closed to uploads before they go live.
+    approved_states = %w[
+      ACCEPTED PENDING_APPLE_RELEASE PENDING_DEVELOPER_RELEASE
+      PROCESSING_FOR_DISTRIBUTION READY_FOR_DISTRIBUTION REPLACED_WITH_NEW_VERSION
+    ]
+    versions = app.get_app_store_versions(filter: { platform: "IOS" }, includes: nil)
+    latest = versions.filter_map do |version|
+      next unless approved_states.include?(version.app_version_state)
+
+      value = version.version_string
+      UI.user_error!("Invalid approved iOS version: #{value}") unless value.match?(/\A[0-9]+(?:\.[0-9]+){0,2}\z/)
+      major, minor, patch = value.split(".").map(&:to_i)
+      [major, minor || 0, patch || 0]
+    end.max
+    UI.user_error!("No approved iOS version found in App Store Connect") unless latest
+
+    major, minor, patch = latest
+    development_version = "#{major}.#{minor}.#{patch + 1}"
+    UI.message("Latest approved iOS version: #{latest.join('.')} -> development: #{development_version}")
+    File.open(ENV.fetch("GITHUB_ENV"), "a") { |file| file.puts("APP_VERSION=#{development_version}") }
+  end
+
   lane :signing do |options|
     team_id = ENV.fetch("DEVELOPER_PORTAL_TEAM_ID")
     keychain_name = ENV.fetch("CI_SIGNING_KEYCHAIN")
@@ -65,21 +92,34 @@ platform :ios do
       )
     end
 
-    Plist::Emit.save_plist(
-      {
-        "method" => "app-store-connect",
-        "signingStyle" => "manual",
-        "signingCertificate" => "Apple Distribution",
-        "teamID" => team_id,
-        "provisioningProfiles" => provisioning_profiles,
-      },
-      File.expand_path("../ExportOptions.plist", __dir__)
-    )
+    export_options = {
+      "method" => "app-store-connect",
+      "signingStyle" => "manual",
+      "signingCertificate" => "Apple Distribution",
+      "teamID" => team_id,
+      "provisioningProfiles" => provisioning_profiles,
+    }
+    if ENV["IS_DEV"] == "true"
+      export_options["testFlightInternalTestingOnly"] = true
+      export_options["manageAppVersionAndBuildNumber"] = false
+    end
+    Plist::Emit.save_plist(export_options, File.expand_path("../ExportOptions.plist", __dir__))
   end
 
   lane :release do |options|
-    changelog_file = "./zh-TW.txt"
-    changelog = File.exist?(changelog_file) ? File.read(changelog_file) : "Bug fixes and improvements."
+    dev_build = ENV["IS_DEV"] == "true"
+    if dev_build
+      changelog = <<~TEXT
+        🚧 DEVELOPMENT BUILD
+        此版本為開發測試用途，功能可能尚未完成。
+
+        Branch: #{ENV.fetch("GITHUB_REF_NAME")}
+        Commit: #{ENV.fetch("GITHUB_SHA")[0, 7]}
+      TEXT
+    else
+      changelog_file = "./zh-TW.txt"
+      changelog = File.exist?(changelog_file) ? File.read(changelog_file) : "Bug fixes and improvements."
+    end
 
     api_key = connect_api_key(options)
 
@@ -97,7 +137,7 @@ platform :ios do
     }
 
     en_file = "./en-US.txt"
-    if File.exist?(en_file)
+    if !dev_build && File.exist?(en_file)
       localized_info["en-US"] = { whats_new: File.read(en_file) }
     end
 
@@ -105,7 +145,7 @@ platform :ios do
       app_identifier: APP_STORE_CONNECT_BUNDLE_IDENTIFIER,
       api_key: api_key,
       skip_submission: true,
-      notify_external_testers: true,
+      notify_external_testers: !dev_build,
       changelog: changelog,
       localized_build_info: localized_info,
     }
