@@ -81,9 +81,11 @@ void main() {
     test('logout retries rejected ${key ?? 'writes'} from disk', () async {
       refused.addAll(key == null ? <String>[auto, profile] : <String>[key]);
       await checkRejected(session.logout());
+      expect(session.hasPendingLogoutCleanup, isTrue);
       expect(session.rememberedPassword, 'test password');
       expect(await session.restore(), isNull);
-      await session.logout();
+      await session.retryLogoutCleanup();
+      expect(session.hasPendingLogoutCleanup, isFalse);
       await ApPreferenceUtil.prefs!.reload();
       expect(disk[auto], isFalse);
       expect(disk, isNot(contains(profile)));

@@ -37,7 +37,6 @@ class HomePageState extends State<HomePage> {
   final GlobalKey<ScaffoldMessengerState> _fallbackMessengerKey =
       GlobalKey<ScaffoldMessengerState>();
   Object? _loginHintOwner;
-  int? _failedLogoutAttempt;
   bool _retryingLogout = false;
 
   bool get isTablet => MediaQuery.of(context).size.shortestSide >= 680;
@@ -218,8 +217,7 @@ class HomePageState extends State<HomePage> {
               ),
             ),
           );
-    final int? failedAttempt = _failedLogoutAttempt;
-    if (failedAttempt == null || failedAttempt != _session.loginAttempt) {
+    if (!_session.hasPendingLogoutCleanup) {
       return page;
     }
     return Column(
@@ -511,45 +509,27 @@ class HomePageState extends State<HomePage> {
 
   Future<void> _logout(SchoolLoginSession session) async {
     final Future<void> signedOut = Future<void>.sync(session.logout);
-    final int attempt = session.loginAttempt;
     setState(() {
-      _failedLogoutAttempt = null;
       courseData = null;
       content = null;
     });
     if (!isTablet) Navigator.of(context).pop();
-    await _finishLogout(signedOut, attempt);
-  }
-
-  Future<void> _finishLogout(Future<void> signedOut, int attempt) async {
     try {
       await signedOut;
-      if (mounted && _failedLogoutAttempt == attempt) {
-        setState(() => _failedLogoutAttempt = null);
-      }
     } catch (error) {
       debugPrint('Logout cleanup failed: ${error.runtimeType}');
-      if (mounted &&
-          _session.loginAttempt == attempt &&
-          _session.account.isEmpty) {
-        setState(() => _failedLogoutAttempt = attempt);
-      }
     }
   }
 
   Future<void> _retryLogout() async {
-    if (_retryingLogout || _failedLogoutAttempt != _session.loginAttempt) {
-      return;
-    }
-    final Future<void> signedOut = Future<void>.sync(_session.logout);
-    final int attempt = _session.loginAttempt;
-    setState(() {
-      _retryingLogout = true;
-      _failedLogoutAttempt = attempt;
-    });
-    await _finishLogout(signedOut, attempt);
-    if (mounted) {
-      setState(() => _retryingLogout = false);
+    if (_retryingLogout || !_session.hasPendingLogoutCleanup) return;
+    setState(() => _retryingLogout = true);
+    try {
+      await _session.retryLogoutCleanup();
+    } catch (error) {
+      debugPrint('Logout cleanup retry failed: ${error.runtimeType}');
+    } finally {
+      if (mounted) setState(() => _retryingLogout = false);
     }
   }
 

@@ -38,6 +38,7 @@ class _PendingLogin {
   final String account;
   final String password;
   final Completer<_LoginResult> result = Completer<_LoginResult>();
+  bool Function()? manualFeedbackIsActive;
 }
 
 /// A saved profile may be displayed while school authentication is pending.
@@ -65,6 +66,8 @@ class SchoolLoginSession extends ChangeNotifier {
   bool _isAuthenticated = false;
   bool _needsConfirmation = false;
   bool _autoLoginRevoked = false;
+  bool _hasPendingLogoutCleanup = false;
+  bool _disposed = false;
   bool _passwordRejected = false;
   bool _hasLiveProfile = false;
   int _loginAttempt = 0;
@@ -88,6 +91,7 @@ class SchoolLoginSession extends ChangeNotifier {
 
   bool get needsConfirmation => _needsConfirmation;
   bool get isAuthenticated => _isAuthenticated;
+  bool get hasPendingLogoutCleanup => _hasPendingLogoutCleanup;
   SelcrsHelper? get authenticatedClient => _isAuthenticated ? _client : null;
   UserInfo? get profile => _profile;
   String get account => _account;
@@ -141,19 +145,29 @@ class SchoolLoginSession extends ChangeNotifier {
   Future<_LoginResult> login({
     required String username,
     required String password,
-  }) => _start(normalizeUsername(username), password, restoring: false);
+    bool Function()? manualFeedbackIsActive,
+  }) => _start(
+    normalizeUsername(username),
+    password,
+    restoring: false,
+    manualFeedbackIsActive: manualFeedbackIsActive,
+  );
 
   Future<_LoginResult> _start(
     String account,
     String password, {
     required bool restoring,
+    bool Function()? manualFeedbackIsActive,
   }) {
     final _PendingLogin? pending = _pending;
     if (pending != null &&
         pending.account == account &&
         pending.password == password) {
       // A manual submit takes over feedback for the existing request.
-      if (!restoring) _automatic = false;
+      if (!restoring) {
+        _automatic = false;
+        pending.manualFeedbackIsActive = manualFeedbackIsActive;
+      }
       return pending.result.future;
     }
     final _PendingLogin request = _PendingLogin(account, password);
@@ -186,7 +200,12 @@ class SchoolLoginSession extends ChangeNotifier {
       final int? code = result is ApiError<GeneralResponse>
           ? result.response.statusCode
           : null;
-      _needsConfirmation = _automatic && code == 401;
+      // A manual submit can reuse a background request. If its page has
+      // since closed, Home still needs to offer that request's confirmation.
+      _needsConfirmation =
+          restoring &&
+          code == 401 &&
+          (_automatic || request.manualFeedbackIsActive?.call() == false);
       if (code == 400 && !restoring && _matchesSavedCredentials(request)) {
         await _write(() async {
           // Account or password writes from an earlier attempt may still be
@@ -258,7 +277,11 @@ class SchoolLoginSession extends ChangeNotifier {
     final String account = request.account;
     final String previous = _savedAccount;
     // Clear the old account before publishing the new username.
-    if (previous != account) {
+    if (_hasPendingLogoutCleanup) {
+      // Cleanup touches shared device data. Finish it before publishing
+      // credentials or letting the verified account populate those caches.
+      await _cleanUpLogout();
+    } else if (previous != account) {
       _autoLoginRevoked = true;
       await _forgetSnapshot();
       if (!isCurrentAttempt(attempt)) return;
@@ -392,15 +415,31 @@ class SchoolLoginSession extends ChangeNotifier {
 
   Future<void> logout() {
     _autoLoginRevoked = true;
-    final Future<void> cleared = _write(() async {
+    final Future<void> cleared = _write(_cleanUpLogout);
+    _clearSession();
+    return cleared;
+  }
+
+  Future<void> retryLogoutCleanup() => _write(() async {
+    if (_hasPendingLogoutCleanup) await _cleanUpLogout();
+  });
+
+  Future<void> _cleanUpLogout() async {
+    bool succeeded = false;
+    try {
       try {
         await _forgetSnapshot();
       } finally {
         await _clearAccountData?.call(_savedAccount);
       }
-    });
-    _clearSession();
-    return cleared;
+      succeeded = true;
+    } finally {
+      final bool pending = !succeeded;
+      if (_hasPendingLogoutCleanup != pending) {
+        _hasPendingLogoutCleanup = pending;
+        if (!_disposed) notifyListeners();
+      }
+    }
   }
 
   void _clearSession() {
@@ -435,6 +474,7 @@ class SchoolLoginSession extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     _reset(null);
     super.dispose();
   }

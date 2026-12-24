@@ -172,6 +172,27 @@ void main() {
     expect(launches, <String>[formUrl]);
   });
 
+  loginTest(
+    'home offers confirmation after the shared login closes',
+    true,
+    () async {
+      await submit();
+      expect(clients, hasLength(1));
+      await back();
+      await respond(401);
+
+      expect(find.text('Home'), findsOneWidget);
+      expect(find.text(local.app.pleaseConfirmForm), findsOneWidget);
+      expect(launches, isEmpty);
+      expect(toasts.messages, isEmpty);
+
+      await t.tap(find.widgetWithText(TextButton, ap.confirm));
+      await t.pump();
+      await t.pump(formDelay);
+      expect(launches, <String>[formUrl]);
+    },
+  );
+
   for (final String state in <String>['clean', 'closed', 'edited', 'covered']) {
     loginTest('restore with form $state', true, () async {
       if (state == 'closed') await back();

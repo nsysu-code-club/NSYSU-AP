@@ -142,6 +142,7 @@ class LoginPageState extends State<LoginPage> {
     final Future<ApiResult<GeneralResponse>?> login = _session.login(
       username: username,
       password: _password.text,
+      manualFeedbackIsActive: () => mounted && _isCurrent,
     );
     final int attempt = _session.loginAttempt;
     bool current() => _session.isCurrentAttempt(attempt) && _isCurrent;

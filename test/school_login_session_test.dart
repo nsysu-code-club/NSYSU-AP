@@ -365,9 +365,46 @@ void main() {
     expect(await session.restore(), isNull);
     expect(session.rememberedPassword, 'test');
     prefs.rejectSnapshotRemoval = false;
-    await session.logout();
+    await session.retryLogoutCleanup();
     expect(prefs.values, isNot(contains(snapshot)));
   });
+
+  test('failed sign-in leaves logout cleanup retryable', () async {
+    beforeClear = () => Future<void>.error(StateError('cleanup unavailable'));
+    await expectLater(session.logout(), throwsStateError);
+
+    final _LoginFuture signIn = session.loginAs('B1');
+    clients.last.failLogin(DioExceptionType.connectionError);
+    expect(await signIn, isA<ApiFailure<GeneralResponse>>());
+    expect(session.hasPendingLogoutCleanup, isTrue);
+    await expectLater(session.retryLogoutCleanup(), throwsStateError);
+    expect(session.hasPendingLogoutCleanup, isTrue);
+
+    beforeClear = null;
+    final int attempt = session.loginAttempt;
+    await session.retryLogoutCleanup();
+    expect(session.hasPendingLogoutCleanup, isFalse);
+    expect(session.loginAttempt, attempt);
+  });
+
+  for (final String account in <String>['B1', 'B2']) {
+    test('late logout retry leaves the new $account session intact', () async {
+      beforeClear = () => Future<void>.error(StateError('cleanup unavailable'));
+      await expectLater(session.logout(), throwsStateError);
+      beforeClear = null;
+
+      final FakeSchool client = await accept(session.loginAs(account));
+      final int attempt = session.loginAttempt;
+      expect(session.hasPendingLogoutCleanup, isFalse);
+      expect(clearedOwners, <String>['B1', 'B1']);
+
+      await session.retryLogoutCleanup();
+      expect(session.authenticatedClient, same(client));
+      expect(session.loginAttempt, attempt);
+      expect(prefs.values[Constants.prefAutoLogin], isTrue);
+      expect(clearedOwners, <String>['B1', 'B1']);
+    });
+  }
 
   for (final String account in <String>['B1', 'B2']) {
     test('logout stops an in-flight credential write for $account', () async {
