@@ -1,11 +1,23 @@
 import 'package:ap_common/ap_common.dart';
 import 'package:nsysu_ap/config/constants.dart';
+import 'package:nsysu_ap/utils/preference_writes.dart';
 
 /// Runs migrations introduced after the last successfully initialized build.
 Future<void> migratePreferences(
   PreferenceUtil preferences, {
   required int currentBuild,
 }) async {
+  // Older builds suppressed prefill without deleting the password. Retire
+  // the opt-out last so a failed removal can retry even on the same build.
+  const String rememberPassword = 'pref_remember_password';
+  if (preferences.getKeys().contains(rememberPassword)) {
+    final PreferenceWrites store = PreferenceWrites(preferences);
+    if (!preferences.getBool(rememberPassword, true)) {
+      await store.remove(Constants.prefPassword);
+    }
+    await store.remove(rememberPassword);
+  }
+
   const int legacyCourseMigrationBuild = 700;
   final int previousBuild =
       int.tryParse(preferences.getString(Constants.prefCurrentBuild, '')) ?? 0;
