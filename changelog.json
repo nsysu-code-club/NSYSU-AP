@@ -1,4 +1,21 @@
 {
+  "unreleased": {
+    "version": "unreleased",
+    "visible": false,
+    "date": "2026/11/30",
+    "zh-TW": [
+      "登入成功後會啟用自動登入。登出後仍會預填帳號和密碼，直到再次登入成功才會恢復自動登入",
+      "背景登入期間可先查看快取的個人資料、今日課表、完整課表與學期成績",
+      "登入成功後若個人資料載入失敗，可在個資頁重試，無須重新登入",
+      "登出或切換帳號時會清除快取的個資、校方課表、學期成績與課程提醒。自訂課程保留在裝置上，所有使用這台裝置的帳號都看得到。"
+    ],
+    "en-US": [
+      "Signing out keeps your username and password filled in but pauses automatic sign-in until you sign in successfully again.",
+      "You can view your cached profile, today’s classes, full timetable and grades while the app signs in.",
+      "If your profile fails to load after sign-in, you can retry from the profile page without signing in again.",
+      "Signing out or switching accounts clears your saved profile, school timetable, grades and class reminders. Custom courses stay on this device and are visible to anyone who signs in."
+    ]
+  },
   "20102": {
     "version": "2.1.2",
     "visible": true,
