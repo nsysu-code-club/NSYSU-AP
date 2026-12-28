@@ -1,6 +1,5 @@
 import 'package:ap_common/ap_common.dart';
 import 'package:ap_common_firebase/ap_common_firebase.dart';
-import 'package:ap_common_plugin/ap_common_plugin.dart';
 import 'package:desktop_webview_window/desktop_webview_window.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
@@ -18,13 +17,10 @@ import 'package:nsysu_ap/pages/study/score_page.dart';
 import 'package:nsysu_ap/pages/tuition_and_fees_page.dart';
 import 'package:nsysu_ap/pages/user_info_page.dart';
 import 'package:nsysu_ap/resources/image_assets.dart';
+import 'package:nsysu_ap/utils/account_course_cache.dart';
 import 'package:nsysu_ap/utils/app_localizations.dart';
-import 'package:nsysu_ap/utils/enroll_certificate/enroll_certificate_cache.dart';
-import 'package:nsysu_ap/utils/enroll_certificate/enrollment_certificate_session.dart';
-import 'package:nsysu_ap/utils/enroll_certificate/registration_cookie_store.dart';
-import 'package:nsysu_ap/utils/utils.dart';
+import 'package:nsysu_ap/utils/school_login_session.dart';
 import 'package:nsysu_ap/widgets/share_data_widget.dart';
-import 'package:nsysu_crawler/nsysu_crawler.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 class HomePage extends StatefulWidget {
@@ -38,7 +34,12 @@ class HomePageState extends State<HomePage> {
   final GlobalKey<HomePageScaffoldState> _homeKey =
       GlobalKey<HomePageScaffoldState>();
 
-  bool get isTablet => MediaQuery.of(context).size.shortestSide > 680;
+  final GlobalKey<ScaffoldMessengerState> _fallbackMessengerKey =
+      GlobalKey<ScaffoldMessengerState>();
+  Object? _loginHintOwner;
+  bool _retryingLogout = false;
+
+  bool get isTablet => MediaQuery.of(context).size.shortestSide >= 680;
 
   HomeState state = HomeState.loading;
 
@@ -51,6 +52,8 @@ class HomePageState extends State<HomePage> {
   List<Announcement> announcements = <Announcement>[];
 
   CourseData? courseData;
+  late SchoolLoginSession _session;
+  bool get _canPreview => _session.previewAccount != null;
 
   bool isStudyExpanded = false;
   bool isSchoolNavigationExpanded = false;
@@ -67,7 +70,17 @@ class HomePageState extends State<HomePage> {
   @override
   void initState() {
     super.initState();
+    AccountCourseCache.changes.addListener(_loadCourseData);
     AnalyticsUtil.instance.setCurrentScreen('HomePage', 'home_page.dart');
+    Future<void>.microtask(() {
+      if (!mounted) return;
+      _getAllAnnouncement();
+    });
+    initPlatformServices();
+  }
+
+  @protected
+  void initPlatformServices() {
     Future<void>.microtask(() async {
       SystemChrome.setSystemUIOverlayStyle(
         const SystemUiOverlayStyle(
@@ -76,13 +89,6 @@ class HomePageState extends State<HomePage> {
         ),
       );
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-      _getAllAnnouncement();
-      _loadCourseData();
-      if (PreferenceUtil.instance.getBool(Constants.prefAutoLogin, false)) {
-        _login();
-      } else {
-        _checkLoginState();
-      }
       if (FirebaseRemoteConfigUtils.isSupported) {
         _checkUpdate();
       }
@@ -103,18 +109,52 @@ class HomePageState extends State<HomePage> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _session = ShareDataWidget.of(context)!.data.loginSession;
+    _readCourseData();
+  }
+
+  @override
   void dispose() {
+    AccountCourseCache.changes.removeListener(_loadCourseData);
     super.dispose();
+  }
+
+  void _readCourseData() {
+    courseData = _canPreview ? AccountCourseCache.loadCurrent() : null;
   }
 
   @override
   Widget build(BuildContext context) {
-    return HomePageScaffold(
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkLoginState());
+    final List<Widget> dashboard = _buildDashboardWidgets();
+    // HomePageScaffold hides the dashboard until its carousel has data.
+    final Widget? fallback = state != HomeState.finish
+        ? ListView(
+            children: <Widget>[
+              ...dashboard,
+              if (state == HomeState.loading)
+                const LinearProgressIndicator()
+              else
+                TextButton.icon(
+                  onPressed: _getAllAnnouncement,
+                  icon: const Icon(Icons.refresh),
+                  label: Text(
+                    state == HomeState.empty
+                        ? '${ap.announcementEmpty} · ${ap.retry}'
+                        : '${ap.announcements} · ${ap.retry}',
+                  ),
+                ),
+            ],
+          )
+        : null;
+    final HomePageScaffold home = HomePageScaffold(
       key: _homeKey,
       isLogin: isLogin,
       state: state,
       title: app.appName,
-      content: content,
+      content: content ?? fallback,
       actions: <Widget>[
         IconButton(
           icon: const Icon(Icons.post_add),
@@ -152,13 +192,49 @@ class HomePageState extends State<HomePage> {
         );
       },
       drawer: _buildDrawer(),
-      dashboardWidgets: _buildDashboardWidgets(),
+      dashboardWidgets: dashboard,
       announcements: announcements,
       onTabTapped: onTabTapped,
       bottomNavigationBarItems: <NavigationDestination>[
         NavigationDestination(icon: Icon(ApIcon.directionsBus), label: ap.bus),
         NavigationDestination(icon: Icon(ApIcon.classIcon), label: ap.course),
         NavigationDestination(icon: Icon(ApIcon.assignment), label: ap.score),
+      ],
+    );
+    final Widget page = isTablet || fallback == null
+        ? home
+        : ScaffoldMessenger(
+            key: _fallbackMessengerKey,
+            child: Scaffold(
+              appBar: AppBar(title: Text(app.appName), actions: home.actions),
+              drawer: home.drawer,
+              body: fallback,
+              bottomNavigationBar: NavigationBar(
+                height: 56,
+                indicatorColor: Colors.transparent,
+                destinations: home.bottomNavigationBarItems!,
+                onDestinationSelected: onTabTapped,
+              ),
+            ),
+          );
+    if (!_session.hasPendingLogoutCleanup) {
+      return page;
+    }
+    return Column(
+      children: <Widget>[
+        Expanded(child: page),
+        SafeArea(
+          top: false,
+          child: MaterialBanner(
+            content: Text(app.logoutCleanupFailed),
+            actions: <Widget>[
+              TextButton(
+                onPressed: _retryingLogout ? null : _retryLogout,
+                child: Text(ap.retry),
+              ),
+            ],
+          ),
+        ),
       ],
     );
   }
@@ -171,7 +247,7 @@ class HomePageState extends State<HomePage> {
           BusListPage(locale: Locale(Intl.defaultLocale!)),
         );
       case 1:
-        if (isLogin) {
+        if (_canPreview) {
           await Navigator.of(
             context,
           ).push(MaterialPageRoute<void>(builder: (_) => CoursePage()));
@@ -180,7 +256,7 @@ class HomePageState extends State<HomePage> {
           UiUtil.instance.showToast(context, ap.notLoginHint);
         }
       case 2:
-        if (isLogin) {
+        if (_canPreview) {
           ApUtils.pushCupertinoStyle(context, ScorePage());
         } else {
           UiUtil.instance.showToast(context, ap.notLoginHint);
@@ -189,6 +265,7 @@ class HomePageState extends State<HomePage> {
   }
 
   Future<void> _getAllAnnouncement() async {
+    if (state != HomeState.loading) setState(() => state = HomeState.loading);
     final ApiResult<List<Announcement>> result = await AnnouncementHelper
         .instance
         .getAnnouncements(tags: <String>['nsysu']);
@@ -205,56 +282,40 @@ class HomePageState extends State<HomePage> {
     }
   }
 
-  Future<void> _checkLoginState() async {
-    if (!mounted) return;
-    if (isLogin) {
-      _homeKey.currentState!.hideSnackBar();
-    } else {
-      _homeKey.currentState!
-          .showSnackBar(
-            text: ap.notLogin,
-            actionText: ap.login,
-            onSnackBarTapped: openLoginPage,
-          )
-          ?.closed
-          .then((SnackBarClosedReason reason) {
-            _checkLoginState();
-          });
-    }
+  void _hideLoginHint() {
+    _homeKey.currentState?.hideSnackBar();
+    _fallbackMessengerKey.currentState?.hideCurrentSnackBar();
+    _loginHintOwner = null;
   }
 
-  Future<void> _login() async {
-    final String username = PreferenceUtil.instance
-        .getString(Constants.prefUsername, '')
-        .toUpperCase();
-    final String password = PreferenceUtil.instance.getStringSecurity(
-      Constants.prefPassword,
-      '',
-    );
-    final ApiResult<GeneralResponse> result = await SelcrsHelper.instance.login(
-      username: username,
-      password: password,
-    );
-    if (!mounted) return;
-    switch (result) {
-      case ApiSuccess<GeneralResponse>():
-        _homeKey.currentState!.showBasicHint(text: ap.loginSuccess);
-        setState(() {
-          ShareDataWidget.of(context)!.data.isLogin = true;
-        });
-        ShareDataWidget.of(context)!.data.getUserInfo();
-        _loadCourseData();
-      case ApiError<GeneralResponse>(:final GeneralResponse response):
-        if (response.statusCode == 400) {
-          _homeKey.currentState!.showBasicHint(text: ap.loginFail);
-        } else if (response.statusCode == 401) {
-          UiUtil.instance.showToast(context, app.pleaseConfirmForm);
-          Utils.openConfirmForm(context, mounted: mounted, username: username);
-        } else {
-          _homeKey.currentState!.showBasicHint(text: ap.unknownError);
-        }
-      case ApiFailure<GeneralResponse>(:final DioException exception):
-        _homeKey.currentState!.showBasicHint(text: exception.i18nMessage!);
+  void _checkLoginState() {
+    if (!mounted || ModalRoute.isCurrentOf(context) != true) return;
+    if (_canPreview ||
+        _session.progress != SchoolLoginProgress.idle ||
+        _session.needsConfirmation ||
+        _session.restoreFailure != null) {
+      _hideLoginHint();
+      return;
+    }
+    final HomePageScaffoldState? home = _homeKey.currentState;
+    final ScaffoldMessengerState? fallback = _fallbackMessengerKey.currentState;
+    final Object? owner = home ?? fallback;
+    if (owner == null || identical(owner, _loginHintOwner)) return;
+    _loginHintOwner = owner;
+    if (home != null) {
+      home.showSnackBar(
+        text: ap.notLogin,
+        actionText: ap.login,
+        onSnackBarTapped: openLoginPage,
+      );
+    } else {
+      fallback!.showSnackBar(
+        SnackBar(
+          content: Text(ap.notLogin),
+          duration: const Duration(days: 1),
+          action: SnackBarAction(label: ap.login, onPressed: openLoginPage),
+        ),
+      );
     }
   }
 
@@ -315,17 +376,16 @@ class HomePageState extends State<HomePage> {
   }
 
   Future<void> openLoginPage() async {
+    _hideLoginHint();
     final bool? result = await Navigator.of(
       context,
     ).push(MaterialPageRoute<bool>(builder: (_) => LoginPage()));
+    if (!mounted) return;
     if (result ?? false) {
       if (state != HomeState.finish) {
         _getAllAnnouncement();
       }
-      if (!mounted) return;
-      ShareDataWidget.of(context)!.data.isLogin = true;
-      ShareDataWidget.of(context)!.data.getUserInfo();
-      _homeKey.currentState!.hideSnackBar();
+      _hideLoginHint();
     } else {
       _checkLoginState();
     }
@@ -333,25 +393,36 @@ class HomePageState extends State<HomePage> {
 
   Widget _buildDrawer() {
     final ColorScheme colorScheme = Theme.of(context).colorScheme;
+    final SchoolLoginSession session = _session;
+    // ApDrawer labels a null profile as signed out. Show only the verified
+    // account and a status label until the school supplies its profile.
+    UserInfo? header = session.profile;
+    if (header == null && isLogin) {
+      final bool loading =
+          session.progress == SchoolLoginProgress.loadingProfile;
+      header = UserInfo(
+        id: session.account,
+        name: ap.userInfo,
+        department: loading ? ap.loading : ap.noData,
+      );
+    }
 
     return MediaQuery.removePadding(
       context: context,
       removeLeft: true,
       removeRight: true,
       child: ApDrawer(
-        userInfo: userInfo,
+        userInfo: header,
         displayPicture: PreferenceUtil.instance.getBool(
           Constants.prefDisplayPicture,
           true,
         ),
         onTapHeader: () {
-          if (isLogin) {
-            if (userInfo != null) {
-              ApUtils.pushCupertinoStyle(
-                context,
-                UserInfoPage(userInfo: userInfo!),
-              );
-            }
+          if (header != null) {
+            ApUtils.pushCupertinoStyle(
+              context,
+              UserInfoPage(account: session.account),
+            );
           } else {
             if (!isTablet) Navigator.of(context).pop();
             openLoginPage();
@@ -368,7 +439,7 @@ class HomePageState extends State<HomePage> {
                 // in `content`, so re-read the course cache on return. Skip it
                 // while logged out so a previous user's cached timetable is
                 // not shown again after logout.
-                if (isLogin) _loadCourseData();
+                _loadCourseData();
               },
             ),
           _buildStudySection(),
@@ -416,51 +487,19 @@ class HomePageState extends State<HomePage> {
             title: ap.settings,
             onTap: () => _openPage(SettingPage()),
           ),
-          if (isLogin) ...<Widget>[
+          if (!isLogin && userInfo != null)
+            DrawerMenuItem(
+              icon: Icons.login,
+              title: ap.login,
+              onTap: openLoginPage,
+            ),
+          if (_canPreview || userInfo != null) ...<Widget>[
             const DrawerDivider(),
             DrawerMenuItem(
               icon: ApIcon.powerSettingsNew,
               title: ap.logout,
               iconColor: colorScheme.error,
-              onTap: () async {
-                final String activeUsername = SelcrsHelper.instance.username
-                    .trim();
-                final String username = activeUsername.isNotEmpty
-                    ? activeUsername
-                    : PreferenceUtil.instance
-                          .getString(Constants.prefUsername, '')
-                          .trim();
-                // Revoke active pages before the first await, then drain any
-                // write already in progress before removing account data.
-                final Future<void> enrollmentStopped =
-                    EnrollmentCertificateSession.cancelAll();
-                final Future<void> cookiesCleared =
-                    RegistrationCookieStore.clear(
-                      beforeClear: () => enrollmentStopped,
-                    );
-                SelcrsHelper.instance.logout();
-                GraduationHelper.instance.logout();
-                TuitionHelper.instance.logout();
-                setState(() {
-                  ShareDataWidget.of(context)!.data.isLogin = false;
-                  ShareDataWidget.of(context)!.data.userInfo = null;
-                  courseData = null;
-                  content = null;
-                });
-                await PreferenceUtil.instance.setBool(
-                  Constants.prefAutoLogin,
-                  false,
-                );
-                await enrollmentStopped;
-                await cookiesCleared;
-                await _clearEnrollmentCertificateCache(username);
-                await ApCommonPlugin.clearCourseWidget();
-                if (!mounted) return;
-                if (!isTablet) {
-                  Navigator.of(context).pop();
-                }
-                _checkLoginState();
-              },
+              onTap: () => _logout(session),
             ),
           ],
         ],
@@ -468,16 +507,29 @@ class HomePageState extends State<HomePage> {
     );
   }
 
-  Future<void> _clearEnrollmentCertificateCache(String username) async {
-    if (username.isEmpty) return;
-
+  Future<void> _logout(SchoolLoginSession session) async {
+    final Future<void> signedOut = Future<void>.sync(session.logout);
+    setState(() {
+      courseData = null;
+      content = null;
+    });
+    if (!isTablet) Navigator.of(context).pop();
     try {
-      await EnrollCertificateCache(username: username).clear();
-    } on Exception catch (error) {
-      debugPrint(
-        'Failed to clear enrollment certificate cache during logout: '
-        '${error.runtimeType}',
-      );
+      await signedOut;
+    } catch (error) {
+      debugPrint('Logout cleanup failed: ${error.runtimeType}');
+    }
+  }
+
+  Future<void> _retryLogout() async {
+    if (_retryingLogout || !_session.hasPendingLogoutCleanup) return;
+    setState(() => _retryingLogout = true);
+    try {
+      await _session.retryLogoutCleanup();
+    } catch (error) {
+      debugPrint('Logout cleanup retry failed: ${error.runtimeType}');
+    } finally {
+      if (mounted) setState(() => _retryingLogout = false);
     }
   }
 
@@ -495,12 +547,12 @@ class HomePageState extends State<HomePage> {
         DrawerSubMenuItem(
           icon: ApIcon.classIcon,
           title: ap.course,
-          onTap: () => _openPage(CoursePage(), needLogin: true),
+          onTap: () => _openPage(CoursePage(), needLogin: !_canPreview),
         ),
         DrawerSubMenuItem(
           icon: ApIcon.assignment,
           title: ap.score,
-          onTap: () => _openPage(ScorePage(), needLogin: true),
+          onTap: () => _openPage(ScorePage(), needLogin: !_canPreview),
         ),
         DrawerSubMenuItem(
           icon: ApIcon.exitToApp,
@@ -594,18 +646,8 @@ class HomePageState extends State<HomePage> {
   List<Widget> _buildDashboardWidgets() {
     return <Widget>[
       const SizedBox(height: 16),
-      if (courseData?.courses.isNotEmpty ?? false)
-        TodayScheduleCard(
-          courseData: courseData!,
-          onTap: () async {
-            if (isLogin) {
-              await Navigator.of(
-                context,
-              ).push(MaterialPageRoute<void>(builder: (_) => CoursePage()));
-              _loadCourseData();
-            }
-          },
-        )
+      if (_canPreview && (courseData?.courses.isNotEmpty ?? false))
+        TodayScheduleCard(courseData: courseData!, onTap: () => onTabTapped(1))
       else
         _buildEmptyScheduleCard(),
     ];
@@ -616,12 +658,9 @@ class HomePageState extends State<HomePage> {
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Card(
         child: InkWell(
-          onTap: () async {
-            if (isLogin) {
-              await Navigator.of(
-                context,
-              ).push(MaterialPageRoute<void>(builder: (_) => CoursePage()));
-              _loadCourseData();
+          onTap: () {
+            if (_canPreview) {
+              onTabTapped(1);
             } else {
               openLoginPage();
             }
@@ -639,7 +678,7 @@ class HomePageState extends State<HomePage> {
                 const SizedBox(width: 16),
                 Expanded(
                   child: Text(
-                    !isLogin
+                    !_canPreview
                         ? ap.notLogin
                         : courseData == null
                         ? app.courseNotLoaded
@@ -661,19 +700,9 @@ class HomePageState extends State<HomePage> {
     );
   }
 
-  Future<void> _loadCourseData() async {
+  void _loadCourseData() {
     if (!mounted) return;
-    final CourseData? cached = CourseData.load(
-      PreferenceUtil.instance.getString(
-        ApConstants.currentSemesterCode,
-        ApConstants.semesterLatest,
-      ),
-    );
-    // Replace rather than keep the previous value: a missing cache (e.g.
-    // right after a semester rollover) should not leave last semester's
-    // timetable on screen, and an intentionally empty timetable is kept so
-    // the card can say "no courses" instead of "not loaded".
-    setState(() => courseData = cached);
+    setState(_readCourseData);
   }
 
   Future<void> openDesktopWebViewPage(
