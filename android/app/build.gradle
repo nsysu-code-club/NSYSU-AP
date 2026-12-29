@@ -94,5 +94,6 @@ if (keystorePropertiesFile.canRead()) {
         println 'some entries in \'release keystore.properties\' not found!'
     }
 } else {
-    println '\'release keystore.properties\' not found!'
+    println '\'release keystore.properties\' not found! Falling back to debug signing config.'
+    android.buildTypes.release.signingConfig android.signingConfigs.debug
 }
