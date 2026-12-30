@@ -1,6 +1,9 @@
 import 'dart:typed_data';
 
 import 'package:characters/characters.dart';
+import 'package:nsysu_crawler/src/utils/student_leave.dart';
+
+export 'package:nsysu_crawler/src/utils/student_leave.dart' show leaveTime;
 
 class StudentLeaveSemester {
   const StudentLeaveSemester({required this.schoolYear, required this.semester})
@@ -114,23 +117,11 @@ class StudentLeaveFormConstraints {
     }
     if (this.startTimes.isEmpty ||
         this.endTimes.isEmpty ||
-        !this.startTimes.every(_isValidTimeValue) ||
-        !this.endTimes.every(_isValidTimeValue)) {
+        !this.startTimes.every(isLeaveTime) ||
+        !this.endTimes.every(isLeaveTime)) {
       throw ArgumentError('Invalid student leave time options');
     }
-    final int earliestStartMinutes = this.startTimes
-        .map(_timeMinutes)
-        .reduce((int first, int second) => first < second ? first : second);
-    final int latestEndMinutes = this.endTimes
-        .map(_timeMinutes)
-        .reduce((int first, int second) => first > second ? first : second);
-    final DateTime earliestStart = _dateOnly(
-      firstStartDate,
-    ).add(Duration(minutes: earliestStartMinutes));
-    final DateTime latestEnd = _dateOnly(
-      lastEndDate,
-    ).add(Duration(minutes: latestEndMinutes));
-    if (!latestEnd.isAfter(earliestStart)) {
+    if (startsOn(firstStartDate).isEmpty) {
       throw ArgumentError('Student leave period has no valid end time');
     }
     if (maxReasonLength <= 0 || maxAttachmentBytes <= 0) {
@@ -168,18 +159,13 @@ class StudentLeaveFormConstraints {
       return StudentLeaveRequestIssue.invalidLeaveType;
     }
 
-    final DateTime startDate = _dateOnly(request.startDateTime);
-    final DateTime endDate = _dateOnly(request.endDateTime);
-    if (startDate.isBefore(_dateOnly(firstStartDate)) ||
-        startDate.isAfter(_dateOnly(lastStartDate)) ||
-        endDate.isBefore(_dateOnly(firstEndDate)) ||
-        endDate.isAfter(_dateOnly(lastEndDate)) ||
-        request.endDateTime.isBefore(request.startDateTime) ||
-        request.endDateTime.isAtSameMomentAs(request.startDateTime)) {
+    if (!_inRange(request.startDateTime, firstStartDate, lastStartDate) ||
+        !_inRange(request.endDateTime, firstEndDate, lastEndDate) ||
+        !request.endDateTime.isAfter(request.startDateTime)) {
       return StudentLeaveRequestIssue.invalidDateRange;
     }
-    if (!startTimes.contains(_timeValue(request.startDateTime)) ||
-        !endTimes.contains(_timeValue(request.endDateTime))) {
+    if (!startTimes.contains(leaveTime(request.startDateTime)) ||
+        !endTimes.contains(leaveTime(request.endDateTime))) {
       return StudentLeaveRequestIssue.invalidTime;
     }
 
@@ -225,23 +211,48 @@ class StudentLeaveFormConstraints {
   static DateTime _dateOnly(DateTime value) =>
       DateTime(value.year, value.month, value.day);
 
-  static String _timeValue(DateTime value) {
-    final String hour = value.hour.toString().padLeft(2, '0');
-    final String minute = value.minute.toString().padLeft(2, '0');
-    return '$hour:$minute';
+  static DateTime _at(DateTime day, String time) => DateTime(
+    day.year,
+    day.month,
+    day.day,
+    int.parse(time.substring(0, 2)),
+    int.parse(time.substring(3)),
+  );
+
+  late final DateTime _latestEnd = endTimes
+      .map((String time) => _at(lastEndDate, time))
+      .reduce((DateTime a, DateTime b) => a.isAfter(b) ? a : b);
+
+  // Keep the order provided by SIS, even for unsorted time options.
+  Iterable<DateTime> startsOn(DateTime day) => startTimes
+      .map((String time) => _at(day, time))
+      .where(
+        (DateTime value) =>
+            _inRange(value, firstStartDate, lastStartDate) &&
+            value.isBefore(_latestEnd),
+      );
+
+  Iterable<DateTime> endsOn(DateTime day, DateTime start) => endTimes
+      .map((String time) => _at(day, time))
+      .where(
+        (DateTime end) =>
+            _inRange(end, firstEndDate, lastEndDate) && end.isAfter(start),
+      );
+
+  static bool _inRange(DateTime value, DateTime first, DateTime last) {
+    final DateTime day = _dateOnly(value);
+    return !day.isBefore(_dateOnly(first)) && !day.isAfter(_dateOnly(last));
   }
 
-  static bool _isValidTimeValue(String value) {
-    final RegExpMatch? match = RegExp(r'^(\d{2}):(\d{2})$').firstMatch(value);
-    if (match == null) return false;
-    final int hour = int.parse(match.group(1)!);
-    final int minute = int.parse(match.group(2)!);
-    return hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59;
-  }
+  DateTime firstEndDay(DateTime start) =>
+      _dateOnly(start.isBefore(firstEndDate) ? firstEndDate : start);
 
-  static int _timeMinutes(String value) {
-    final List<String> parts = value.split(':');
-    return int.parse(parts[0]) * 60 + int.parse(parts[1]);
+  // A start chosen from startsOn always has at least one possible end.
+  DateTime nextEnd(DateTime start) {
+    if (!start.isBefore(_latestEnd)) throw ArgumentError.value(start, 'start');
+    final DateTime day = firstEndDay(start);
+    return endsOn(day, start).firstOrNull ??
+        _at(DateTime(day.year, day.month, day.day + 1), endTimes.first);
   }
 }
 
@@ -279,53 +290,24 @@ enum StudentLeaveReviewStatus { approved, pending, rejected, noReview, unknown }
 
 StudentLeaveReviewStatus resolveStudentLeaveReviewStatus(String value) {
   final String status = value.toLowerCase().replaceAll(RegExp(r'[\s_-]+'), '');
-  if (status.contains('免審核') ||
-      status.contains('不需審核') ||
-      status.contains('無需審核') ||
-      status.contains('不須確認') ||
-      status.contains('不需確認') ||
-      status.contains('免確認') ||
-      status.contains('noreview') ||
-      status.contains('notrequired') ||
-      status.contains('exempt')) {
+  // Test negative/partial labels before their positive substrings.
+  if (RegExp(
+    '免審核|不需審核|無需審核|不須確認|不需確認|免確認|noreview|notrequired|exempt',
+  ).hasMatch(status)) {
     return StudentLeaveReviewStatus.noReview;
   }
-  if (status.contains('退') ||
-      status.contains('拒') ||
-      status.contains('未通過') ||
-      status.contains('不通過') ||
-      status.contains('未核准') ||
-      status.contains('不核准') ||
-      status.contains('未核可') ||
-      status.contains('不核可') ||
-      status.contains('未完成') ||
-      status.contains('失敗') ||
-      status.contains('notapproved') ||
-      status.contains('unapproved') ||
-      status.contains('disapproved') ||
-      status.contains('notpassed') ||
-      status.contains('notcompleted') ||
-      status.contains('reject') ||
-      status.contains('declined') ||
-      status.contains('failed') ||
-      status.contains('denied')) {
+  if (RegExp(
+    '退|拒|[未不](通過|核准|核可)|未完成|失敗|(not|un|dis)approved|'
+    'notpassed|notcompleted|reject|declined|failed|denied',
+  ).hasMatch(status)) {
     return StudentLeaveReviewStatus.rejected;
   }
-  if (status.contains('未確認') ||
-      status.contains('未審核') ||
-      status.contains('審核中') ||
-      status.contains('待') ||
-      status.contains('pending') ||
-      status.contains('unconfirmed') ||
-      status.contains('notconfirmed')) {
+  if (RegExp(
+    '未確認|未審核|審核中|待|pending|unconfirmed|notconfirmed',
+  ).hasMatch(status)) {
     return StudentLeaveReviewStatus.pending;
   }
-  if (status.contains('已確認') ||
-      status.contains('通過') ||
-      status.contains('核准') ||
-      status.contains('完成') ||
-      status.contains('approved') ||
-      status.contains('confirmed')) {
+  if (RegExp('已確認|通過|核准|完成|approved|confirmed').hasMatch(status)) {
     return StudentLeaveReviewStatus.approved;
   }
   return StudentLeaveReviewStatus.unknown;
@@ -334,24 +316,18 @@ StudentLeaveReviewStatus resolveStudentLeaveReviewStatus(String value) {
 StudentLeaveReviewStatus resolveStudentLeaveOverallStatus(
   StudentLeaveRecord record,
 ) {
-  final List<StudentLeaveReviewStatus> statuses = <StudentLeaveReviewStatus>[
-    resolveStudentLeaveReviewStatus(record.tutorStatus),
-    resolveStudentLeaveReviewStatus(record.chairStatus),
-    resolveStudentLeaveReviewStatus(record.instructorStatus),
-  ];
-  if (statuses.contains(StudentLeaveReviewStatus.rejected)) {
-    return StudentLeaveReviewStatus.rejected;
-  }
-  if (statuses.contains(StudentLeaveReviewStatus.pending)) {
-    return StudentLeaveReviewStatus.pending;
-  }
-  if (statuses.contains(StudentLeaveReviewStatus.unknown)) {
-    return StudentLeaveReviewStatus.unknown;
-  }
-  if (statuses.contains(StudentLeaveReviewStatus.approved)) {
-    return StudentLeaveReviewStatus.approved;
-  }
-  return StudentLeaveReviewStatus.noReview;
+  final Set<StudentLeaveReviewStatus> statuses = <String>[
+    record.tutorStatus,
+    record.chairStatus,
+    record.instructorStatus,
+  ].map(resolveStudentLeaveReviewStatus).toSet();
+  return const <StudentLeaveReviewStatus>[
+    StudentLeaveReviewStatus.rejected,
+    StudentLeaveReviewStatus.pending,
+    StudentLeaveReviewStatus.unknown,
+    StudentLeaveReviewStatus.approved,
+    StudentLeaveReviewStatus.noReview,
+  ].firstWhere(statuses.contains);
 }
 
 class StudentLeaveRequest {
@@ -389,6 +365,8 @@ class StudentLeaveAttachment {
   }
 }
 
+final RegExp _failed = RegExp('不成功|失敗|錯誤|未完成|異常');
+
 class StudentLeaveSubmitResult {
   const StudentLeaveSubmitResult({
     required this.statusCode,
@@ -402,19 +380,8 @@ class StudentLeaveSubmitResult {
 
   bool? get looksSuccessful {
     final String statusText = _submitResultStatusText(confirmation, body);
-    if (statusText.contains('不成功') ||
-        statusText.contains('失敗') ||
-        statusText.contains('錯誤') ||
-        statusText.contains('未完成') ||
-        statusText.contains('異常')) {
-      return false;
-    }
-    if (statusText.contains('成功') ||
-        statusText.contains('完成') ||
-        statusText.contains('已新增') ||
-        statusText.contains('存檔')) {
-      return true;
-    }
+    if (_failed.hasMatch(statusText)) return false;
+    if (RegExp('成功|完成|已新增|存檔').hasMatch(statusText)) return true;
     return null;
   }
 }
@@ -463,13 +430,7 @@ class StudentLeaveDeleteResult {
     // SIS may finish the deletion before returning HTTP 503. The caller must
     // refresh the records to determine the outcome instead of retrying it.
     if (statusCode == 503) return null;
-    if (body.contains('不成功') ||
-        body.contains('失敗') ||
-        body.contains('錯誤') ||
-        body.contains('未完成') ||
-        body.contains('異常')) {
-      return false;
-    }
+    if (_failed.hasMatch(body)) return false;
     if (body.contains('刪除') && (body.contains('成功') || body.contains('完成'))) {
       return true;
     }
