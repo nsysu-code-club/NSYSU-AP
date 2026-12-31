@@ -66,6 +66,18 @@
                         </items>
                     </menu>
                 </menuItem>
+                <menuItem title="File" id="kP7-hA-5Ys">
+                    <modifierMask key="keyEquivalentModifierMask"/>
+                    <menu key="submenu" title="File" id="tF3-Qm-9Ln">
+                        <items>
+                            <menuItem title="Close Window" keyEquivalent="w" id="Cw4-vB-2Rx">
+                                <connections>
+                                    <action selector="performClose:" target="-1" id="zT8-dK-6Ua"/>
+                                </connections>
+                            </menuItem>
+                        </items>
+                    </menu>
+                </menuItem>
                 <menuItem title="Edit" id="5QF-Oa-p0T">
                     <modifierMask key="keyEquivalentModifierMask"/>
                     <menu key="submenu" title="Edit" id="W48-6f-4Dl">

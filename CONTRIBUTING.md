@@ -8,7 +8,7 @@
 
 - **前端框架**：Flutter，版本遵照專案根目錄的 `.fvmrc`
 - **程式語言**：Dart
-- **共用套件**：依賴於 [`ap_common`](https://github.com/abc873693/ap_common) 系列套件，負責校務通系列共用的介面與核心邏輯
+- **共用套件**：依賴於 [`ap_common`](https://github.com/nsysu-code-club/ap_common) 系列套件，負責校務通系列共用的介面與核心邏輯
 
 建議使用 FVM 進行 Flutter 版本管理，並在開始開發前先執行：
 

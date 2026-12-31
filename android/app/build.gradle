@@ -15,12 +15,12 @@ android {
     compileOptions {
         // Flag to enable support for the new language APIs
         coreLibraryDesugaringEnabled true
-        sourceCompatibility = JavaVersion.VERSION_1_8
-        targetCompatibility = JavaVersion.VERSION_1_8
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
     }
 
     kotlinOptions {
-        jvmTarget = JavaVersion.VERSION_1_8
+        jvmTarget = JavaVersion.VERSION_17
     }
 
     defaultConfig {
@@ -94,5 +94,6 @@ if (keystorePropertiesFile.canRead()) {
         println 'some entries in \'release keystore.properties\' not found!'
     }
 } else {
-    println '\'release keystore.properties\' not found!'
+    println '\'release keystore.properties\' not found! Falling back to debug signing config.'
+    android.buildTypes.release.signingConfig android.signingConfigs.debug
 }

@@ -1,10 +1,11 @@
 import 'package:ap_common/ap_common.dart'
     hide AppLocale, AppLocaleUtils, LocaleSettings, TranslationProvider;
 import 'package:ap_common_firebase/ap_common_firebase.dart';
-import 'package:ap_common_plugin/ap_common_plugin.dart';
 import 'package:flutter/material.dart';
 import 'package:nsysu_ap/config/constants.dart';
 import 'package:nsysu_ap/pages/study/semester_picker_config.dart';
+import 'package:nsysu_ap/pages/study/study_page_state.dart';
+import 'package:nsysu_ap/utils/account_course_cache.dart';
 import 'package:nsysu_ap/utils/app_localizations.dart';
 import 'package:nsysu_ap/utils/utils.dart';
 import 'package:nsysu_crawler/nsysu_crawler.dart';
@@ -16,12 +17,9 @@ class CoursePage extends StatefulWidget {
   CoursePageState createState() => CoursePageState();
 }
 
-class CoursePageState extends State<CoursePage> {
+class CoursePageState extends StudyPageState<CoursePage> {
   CourseState state = CourseState.loading;
 
-  late TimeCodeConfig timeCodeConfig;
-
-  SemesterData? semesterData;
   CourseData courseData = CourseData.empty();
 
   /// API-fetched course data (before merging custom courses).
@@ -31,83 +29,140 @@ class CoursePageState extends State<CoursePage> {
 
   CourseNotifyData? notifyData;
 
-  String? customStateHint;
-  String? customHint;
-
-  bool isOffline = false;
+  bool _semestersReady = false;
+  bool _refreshFailed = false;
 
   String defaultSemesterCode = '';
 
-  final SemesterPickerController _pickerController = SemesterPickerController();
-
   String get courseNotifyCacheKey =>
-      semesterData?.defaultSemester.code ?? '1091';
+      semesterData?.currentSemester.code ?? ApConstants.semesterLatest;
 
   @override
   void initState() {
     super.initState();
     AnalyticsUtil.instance.setCurrentScreen('CoursePage', 'course_page.dart');
-    Future<void>.microtask(() => _getSemester());
   }
 
   @override
-  void dispose() {
-    _pickerController.dispose();
-    super.dispose();
+  void loadPreview() {
+    _semestersReady = false;
+    _refreshFailed = false;
+    semesterData = AccountCourseCache.loadSemesters();
+    if (semesterData == null) {
+      // Home may have cached the current timetable without the semester list.
+      final String code = AccountCourseCache.currentSemester;
+      if (RegExp(r'^\d{4}$').hasMatch(code)) {
+        final Semester current = Semester(
+          year: code.substring(0, 3),
+          value: code.substring(3),
+          text: parser(code),
+        );
+        semesterData = SemesterData(
+          data: <Semester>[current],
+          defaultSemester: current,
+        );
+      }
+    }
+    if (semesterData != null) setSemesters(semesterData!, preview: true);
   }
 
   @override
-  Widget build(BuildContext context) {
+  void readSemester() {
+    if (_semestersReady) _refreshFailed = false;
+    notifyData = null;
+    _displayCourses(
+      semesterData == null
+          ? null
+          : AccountCourseCache.loadCourse(courseNotifyCacheKey),
+    );
+  }
+
+  void _displayCourses(CourseData? official) {
+    _apiCourseData = official;
+    if (official == null) {
+      courseData = CourseData.empty();
+      _customCourseData = CustomCourseData();
+      state = _refreshFailed ? CourseState.error : CourseState.loading;
+      return;
+    }
+    _customCourseData = AccountCourseCache.loadCustom(courseNotifyCacheKey);
+    courseData = official.mergeCustom(_customCourseData.courses);
+    state = courseData.courses.isEmpty ? CourseState.empty : CourseState.finish;
+  }
+
+  @override
+  Widget buildStudy(BuildContext context) {
+    final bool editable = school != null && _semestersReady;
+    final CustomCourseData visibleCustom = _customCourseData;
+    final int visibleAttempt = attempt;
     return CourseScaffold(
-      state: state,
+      key: ValueKey<String>('$attempt:$courseNotifyCacheKey'),
+      state: offline && state == CourseState.loading
+          ? CourseState.offlineEmpty
+          : state,
       courseData: courseData,
       notifyData: notifyData,
       semesterData: semesterData,
       semesterPickerUiConfig: semesterPickerUiConfig,
-      semesterPickerController: _pickerController,
-      onSelect: (int index) {
-        semesterData = semesterData!.copyWith(currentIndex: index);
-        _getCourseTables();
-      },
-      onRefresh: () async {
-        await _getCourseTables();
-      },
-      customHint: isOffline ? ap.offlineCourse : null,
+      semesterPickerController: picker,
+      onSelect: selectSemester,
+      // CourseScaffold always invokes this callback, even during preview.
+      onRefresh: refresh,
+      customHint: offline || _refreshFailed ? ap.offlineCourse : null,
       enableNotifyControl:
+          editable &&
           semesterData != null &&
           semesterData?.currentSemester.code == defaultSemesterCode,
       courseNotifySaveKey: courseNotifyCacheKey,
       enableCaptureCourseTable: true,
-      enableCustomCourse: true,
+      enableAddToCalendar: editable,
+      enableCustomCourse: editable,
       customCourseData: _customCourseData,
-      onCustomCourseChanged: _onCustomCourseChanged,
+      onCustomCourseChanged: (CustomCourseData data) {
+        if (mounted &&
+            editable &&
+            school != null &&
+            identical(visibleCustom, _customCourseData) &&
+            session.isCurrentAttempt(visibleAttempt) &&
+            data.tag == courseNotifyCacheKey) {
+          _onCustomCourseChanged(data, visibleAttempt);
+        }
+      },
       actions: const <Widget>[],
     );
   }
 
-  void _onCustomCourseChanged(CustomCourseData data) {
+  void _onCustomCourseChanged(CustomCourseData data, int visibleAttempt) {
+    if (_apiCourseData == null) return;
     _customCourseData = data;
     _customCourseData.save(courseNotifyCacheKey);
-    if (_apiCourseData != null) {
-      setState(() {
-        courseData = _apiCourseData!.mergeCustom(_customCourseData.courses);
-      });
-    }
+    setState(() {
+      courseData = _apiCourseData!.mergeCustom(data.courses);
+    });
+    AccountCourseCache.save(
+      semester: courseNotifyCacheKey,
+      displayed: courseData,
+      isCurrent: () => session.isCurrentAttempt(visibleAttempt),
+    );
   }
 
-  Future<void> _getSemester() async {
-    FirebaseRemoteConfig remoteConfig;
+  @override
+  Future<void> fetchSemesters(SelcrsHelper client) async {
+    final bool Function() current = beginRequest();
+    final int revision = AccountCourseCache.changes.value;
     try {
-      remoteConfig = FirebaseRemoteConfigUtils.instance.remoteConfig!;
+      final FirebaseRemoteConfig remoteConfig =
+          FirebaseRemoteConfigUtils.instance.remoteConfig!;
       await remoteConfig.fetch();
       await remoteConfig.activate();
+      if (!mounted || !current()) return;
       defaultSemesterCode = remoteConfig.getString(
         Constants.defaultCourseSemesterCode,
       );
       final String rawTimeCodeConfig = remoteConfig.getString(
         Constants.timeCodeConfig,
       );
-      timeCodeConfig = TimeCodeConfig.fromRawJson(rawTimeCodeConfig);
+      TimeCodeConfig.fromRawJson(rawTimeCodeConfig);
       PreferenceUtil.instance.setString(
         Constants.defaultCourseSemesterCode,
         defaultSemesterCode,
@@ -117,16 +172,10 @@ class CoursePageState extends State<CoursePage> {
         rawTimeCodeConfig,
       );
     } catch (exception) {
+      if (!mounted || !current()) return;
       defaultSemesterCode = PreferenceUtil.instance.getString(
         Constants.defaultCourseSemesterCode,
         Utils.currentSemesterCode,
-      );
-      timeCodeConfig = TimeCodeConfig.fromRawJson(
-        PreferenceUtil.instance.getString(
-          Constants.timeCodeConfig,
-          //ignore: lines_longer_than_80_chars
-          '{  "timeCodes":[{"title":"A",         "startTime": "7:00"         ,"endTime": "7:50"        },{       "title":"1",         "startTime": "8:10"         ,"endTime": "9:00"        },{       "title":"2",         "startTime": "9:10"         ,"endTime": "10:00"        },{       "title":"3",         "startTime": "10:10"         ,"endTime": "11:00"        },{       "title":"4",         "startTime": "11:10"         ,"endTime": "12:00"        },{       "title":"B",         "startTime": "12:10"         ,"endTime": "13:00"        },{       "title":"5",         "startTime": "13:10"         ,"endTime": "14:00"        },{       "title":"6",         "startTime": "14:10"         ,"endTime": "15:00"        },{       "title":"7",         "startTime": "15:10"         ,"endTime": "16:00"        },{       "title":"8",         "startTime": "16:10"         ,"endTime": "17:00"        },{       "title":"9",         "startTime": "17:10"         ,"endTime": "18:00"        },{       "title":"C",         "startTime": "18:20"         ,"endTime": "19:10"        },{       "title":"D",         "startTime": "19:15"         ,"endTime": "20:05"        },{       "title":"E",         "startTime": "20:10"         ,"endTime": "21:00"        },{       "title":"F",         "startTime": "21:05"         ,"endTime": "21:55"        }] }',
-        ),
       );
     }
     // Never build a Semester from an empty or malformed code: a missing Remote
@@ -137,9 +186,10 @@ class CoursePageState extends State<CoursePage> {
       value: defaultSemesterCode.substring(3),
       text: parser(defaultSemesterCode),
     );
-    final ApiResult<SemesterData> result = await SelcrsHelper.instance
-        .getCourseSemesterData(defaultSemester: defaultSemester);
-    if (!mounted) return;
+    final ApiResult<SemesterData> result = await client.getCourseSemesterData(
+      defaultSemester: defaultSemester,
+    );
+    if (!mounted || !current()) return;
     switch (result) {
       case ApiSuccess<SemesterData>(:final SemesterData data):
         final String semester = PreferenceUtil.instance.getString(
@@ -157,19 +207,29 @@ class CoursePageState extends State<CoursePage> {
               (Semester option) => option.copyWith(text: parser(option.text)),
             )
             .toList();
-        semesterData = data.copyWith(data: parsedData);
-        semesterData = semesterData!.copyWith(
-          currentIndex: semesterData!.defaultIndex,
-        );
-        _getCourseTables();
+        final SemesterData options = data.copyWith(data: parsedData);
+        _semestersReady = true;
+        setSemesters(options);
+        AccountCourseCache.saveSemesters(options);
+        // Home may have finished while Remote Config and the terms loaded.
+        if (_apiCourseData != null &&
+            AccountCourseCache.refreshedSince(revision, courseNotifyCacheKey)) {
+          notifyData = CourseNotifyData.load(courseNotifyCacheKey);
+          return;
+        }
+        await refresh();
       case ApiFailure<SemesterData>():
-        setState(() {
-          customHint = ap.offlineCourse;
-          state = CourseState.finish;
-        });
       case ApiError<SemesterData>():
-        setState(() => state = CourseState.error);
+        _showRefreshFailure();
     }
+  }
+
+  void _showRefreshFailure() {
+    if (!mounted) return;
+    setState(() {
+      _refreshFailed = true;
+      if (_apiCourseData == null) state = CourseState.error;
+    });
   }
 
   String parser(String text) {
@@ -200,47 +260,31 @@ class CoursePageState extends State<CoursePage> {
     }
   }
 
-  Future<void> _getCourseTables() async {
-    if (semesterData == null) {
-      _getSemester();
+  @override
+  Future<void> refresh() async {
+    final SelcrsHelper? client = activeSchool;
+    if (client == null) return;
+    if (!_semestersReady || semesterData == null) {
+      if (_refreshFailed) await fetchSemesters(client);
       return;
     }
-    notifyData = CourseNotifyData.load(courseNotifyCacheKey);
-    final ApiResult<CourseData> result = await SelcrsHelper.instance
-        .getCourseData(
-          username: SelcrsHelper.instance.username,
-          timeCodeConfig: timeCodeConfig,
-          semester: semesterData!.currentSemester.code,
-        );
-    if (!mounted) return;
     final Semester semester = semesterData!.currentSemester;
-    switch (result) {
-      case ApiSuccess<CourseData>(:final CourseData data):
-        _apiCourseData = data;
-        _apiCourseData!.save(courseNotifyCacheKey);
-        _customCourseData = CustomCourseData.load(courseNotifyCacheKey);
-        courseData = _apiCourseData!.mergeCustom(_customCourseData.courses);
-        setState(() {
-          if (courseData.courses.isEmpty) {
-            state = CourseState.empty;
-            _pickerController.markSemesterEmpty(semester);
-          } else {
-            state = CourseState.finish;
-            _pickerController.markSemesterHasData(semester);
-          }
-        });
-        if (courseData.courses.isNotEmpty) {
-          await ApCommonPlugin.updateCourseWidget(courseData);
-        }
-      case ApiFailure<CourseData>():
-        _pickerController.markSemesterHasData(semester);
-        setState(() {
-          customHint = ap.offlineCourse;
-          state = CourseState.finish;
-        });
-      case ApiError<CourseData>():
-        _pickerController.markSemesterHasData(semester);
-        setState(() => state = CourseState.error);
+    notifyData = CourseNotifyData.load(semester.code);
+    final bool Function() canSave = beginRequest();
+    final CourseData? data = await AccountCourseCache.refresh(
+      session,
+      semester.code,
+      isCurrent: canSave,
+    );
+    if (!mounted || !canSave()) return;
+    if (data == null) {
+      _showRefreshFailure();
+      return;
     }
+    setState(() {
+      _refreshFailed = false;
+      _displayCourses(data);
+      markSemester(semester, courseData.courses.isEmpty);
+    });
   }
 }

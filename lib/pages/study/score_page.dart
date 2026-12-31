@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:ap_common/ap_common.dart';
 import 'package:flutter/material.dart';
 import 'package:nsysu_ap/pages/study/semester_picker_config.dart';
+import 'package:nsysu_ap/pages/study/study_page_state.dart';
+import 'package:nsysu_ap/utils/account_course_cache.dart';
 import 'package:nsysu_ap/utils/app_localizations.dart';
 import 'package:nsysu_crawler/nsysu_crawler.dart';
 
@@ -11,15 +15,9 @@ class ScorePage extends StatefulWidget {
   ScorePageState createState() => ScorePageState();
 }
 
-class ScorePageState extends State<ScorePage> {
+class ScorePageState extends StudyPageState<ScorePage> {
   ScoreState state = ScoreState.loading;
-  bool isOffline = false;
-
-  ScoreSemesterData? scoreSemesterData;
-  SemesterData? semesterData;
   ScoreData? scoreData;
-
-  final SemesterPickerController _pickerController = SemesterPickerController();
 
   bool get hasPreScore {
     for (final Score score in scoreData?.scores ?? <Score>[]) {
@@ -39,32 +37,43 @@ class ScorePageState extends State<ScorePage> {
   void initState() {
     super.initState();
     AnalyticsUtil.instance.setCurrentScreen('ScorePage', 'score_page.dart');
-    _getSemester();
   }
 
   @override
-  void dispose() {
-    _pickerController.dispose();
-    super.dispose();
+  void loadPreview() => semesterData = AccountCourseCache.loadScoreSemesters();
+
+  String _key(Semester semester) => '${semester.year}_${semester.value}';
+
+  @override
+  void readSemester() {
+    final Semester? current = semesterData?.currentSemester;
+    _displayScores(
+      current == null ? null : AccountCourseCache.loadScore(_key(current)),
+    );
+  }
+
+  void _displayScores(ScoreData? data) {
+    scoreData = data;
+    state = data == null
+        ? ScoreState.loading
+        : data.scores.isEmpty
+        ? ScoreState.empty
+        : ScoreState.finish;
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget buildStudy(BuildContext context) {
     return ScoreScaffold(
-      state: state,
+      key: ValueKey<int>(attempt),
+      state: offline && scoreData == null ? ScoreState.offlineEmpty : state,
       scoreData: scoreData,
       semesterData: semesterData,
-      semesterPickerController: _pickerController,
+      semesterPickerController: picker,
       semesterPickerUiConfig: semesterPickerUiConfig,
-      onSelect: (int index) {
-        semesterData = semesterData!.copyWith(currentIndex: index);
-        _getSemesterScore();
-      },
+      onSelect: selectSemester,
       middleTitle: ap.credits,
       customHint: hasPreScore ? app.hasPreScoreHint : null,
-      onRefresh: () {
-        _getSemesterScore();
-      },
+      onRefresh: school == null ? null : refresh,
       showPRCard: false,
     );
   }
@@ -93,56 +102,48 @@ class ScorePageState extends State<ScorePage> {
     );
   }
 
-  Future<void> _getSemester() async {
-    final ApiResult<ScoreSemesterData> result = await SelcrsHelper.instance
+  @override
+  Future<void> fetchSemesters(SelcrsHelper client) async {
+    final bool Function() valid = beginRequest();
+    final ApiResult<ScoreSemesterData> result = await client
         .getScoreSemesterData();
-    if (!mounted) return;
-    switch (result) {
-      case ApiSuccess<ScoreSemesterData>(:final ScoreSemesterData data):
-        scoreSemesterData = data;
-        setState(() {
-          semesterData = _toSemesterData(data);
-        });
-        _getSemesterScore();
-      case ApiFailure<ScoreSemesterData>():
-        setState(() => state = ScoreState.error);
-      case ApiError<ScoreSemesterData>():
-        setState(() => state = ScoreState.error);
+    if (!mounted || !valid()) return;
+    if (result case ApiSuccess<ScoreSemesterData>(:final ScoreSemesterData data)
+        when data.years.asMap().containsKey(data.selectYearsIndex) &&
+            data.semesters.asMap().containsKey(data.selectSemesterIndex)) {
+      final SemesterData fresh = _toSemesterData(data);
+      setSemesters(fresh);
+      unawaited(AccountCourseCache.saveScoreSemesters(fresh));
     }
-  }
-
-  Future<void> _getSemesterScore() async {
     if (semesterData == null) {
-      _getSemester();
+      setState(() => state = ScoreState.error);
       return;
     }
+    await refresh();
+  }
+
+  @override
+  Future<void> refresh() async {
+    final SelcrsHelper? client = activeSchool;
+    if (client == null) return;
+    if (semesterData == null) return fetchSemesters(client);
     final Semester current = semesterData!.currentSemester;
+    final bool Function() valid = beginRequest();
     final int month = DateTime.now().month;
-    final ApiResult<ScoreData> result = await SelcrsHelper.instance
-        .getScoreData(
-          year: current.year,
-          semester: current.value,
-          searchPreScore: month == 6 || month == 7 || month == 1 || month == 2,
-        );
-    if (!mounted) return;
-    switch (result) {
-      case ApiSuccess<ScoreData>(:final ScoreData data):
-        scoreData = data;
-        setState(() {
-          if (scoreData!.scores.isEmpty) {
-            state = ScoreState.empty;
-            _pickerController.markSemesterEmpty(current);
-          } else {
-            state = ScoreState.finish;
-            _pickerController.markSemesterHasData(current);
-          }
-        });
-      case ApiFailure<ScoreData>():
-        _pickerController.markSemesterHasData(current);
-        setState(() => state = ScoreState.error);
-      case ApiError<ScoreData>():
-        _pickerController.markSemesterHasData(current);
-        setState(() => state = ScoreState.error);
+    final ApiResult<ScoreData> result = await client.getScoreData(
+      year: current.year,
+      semester: current.value,
+      searchPreScore: month == 6 || month == 7 || month == 1 || month == 2,
+    );
+    if (!mounted || !valid()) return;
+    if (result case ApiSuccess<ScoreData>(:final ScoreData data)) {
+      setState(() => _displayScores(data));
+      markSemester(current, data.scores.isEmpty);
+      await AccountCourseCache.saveScore(_key(current), data);
+    } else if (scoreData == null) {
+      setState(() => state = ScoreState.error);
+    } else if (mounted && ModalRoute.isCurrentOf(context) == true) {
+      UiUtil.instance.showToast(context, ap.somethingError);
     }
   }
 }
