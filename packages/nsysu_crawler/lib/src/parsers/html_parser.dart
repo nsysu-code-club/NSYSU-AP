@@ -6,6 +6,8 @@ import 'package:nsysu_crawler/src/models/options.dart';
 import 'package:nsysu_crawler/src/models/score_semester_data.dart';
 import 'package:nsysu_crawler/src/models/tuition_and_fees.dart';
 
+export 'student_leave_parser.dart';
+
 /// Parse user info HTML page into [UserInfo].
 UserInfo parseUserInfo(String html) {
   final dom.Document document = parse(html);
@@ -26,8 +28,9 @@ SemesterData parseCourseSemesterData(
   required Semester defaultSemester,
 }) {
   final dom.Document document = parse(html);
-  final List<dom.Element> optionElements =
-      document.getElementsByTagName('option');
+  final List<dom.Element> optionElements = document.getElementsByTagName(
+    'option',
+  );
   final List<Semester> semesters = <Semester>[];
   for (int i = 0; i < optionElements.length; i++) {
     semesters.add(
@@ -38,10 +41,7 @@ SemesterData parseCourseSemesterData(
       ),
     );
   }
-  return SemesterData(
-    data: semesters,
-    defaultSemester: defaultSemester,
-  );
+  return SemesterData(data: semesters, defaultSemester: defaultSemester);
 }
 
 /// Parse course data HTML into [CourseData].
@@ -60,9 +60,7 @@ CourseData parseCourseData(
 
   for (int i = 1; i < trDoc.length; i++) {
     final List<dom.Element> tdDoc = trDoc[i].getElementsByTagName('td');
-    final dom.Element titleElement = tdDoc[4]
-        .getElementsByTagName('a')
-        .first;
+    final dom.Element titleElement = tdDoc[4].getElementsByTagName('a').first;
     final List<String> titles = titleElement.innerHtml.split('<br>');
     String title = titleElement.text;
     if (titles.length >= 2) {
@@ -98,10 +96,7 @@ CourseData parseCourseData(
       ),
     );
   }
-  return CourseData(
-    courses: courses,
-    timeCodes: timeCodeConfig.timeCodes,
-  );
+  return CourseData(courses: courses, timeCodes: timeCodeConfig.timeCodes);
 }
 
 /// Parse score semester data HTML into [ScoreSemesterData].
@@ -162,7 +157,7 @@ class ParsedScoreResult {
 ParsedScoreResult parseScoreData(String html) {
   final dom.Document document = parse(html, encoding: 'BIG-5');
   final List<Score> list = <Score>[];
-  Detail detail = Detail();
+  Detail detail = const Detail();
   final List<String?> missingCourseNumbers = <String?>[];
   final List<dom.Element> tableDoc = document.getElementsByTagName('tbody');
   if (tableDoc.length >= 2) {

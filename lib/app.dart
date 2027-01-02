@@ -15,6 +15,7 @@ import 'package:nsysu_ap/pages/graduation_report_page.dart';
 import 'package:nsysu_ap/pages/home_page.dart';
 import 'package:nsysu_ap/pages/login/login_page.dart';
 import 'package:nsysu_ap/pages/setting_page.dart';
+import 'package:nsysu_ap/pages/student_leave_page.dart';
 import 'package:nsysu_ap/pages/study/course_page.dart';
 import 'package:nsysu_ap/pages/study/score_page.dart';
 import 'package:nsysu_ap/utils/account_course_cache.dart';
@@ -29,7 +30,7 @@ import 'package:nsysu_ap/widgets/locale_initialization_gate.dart';
 import 'package:nsysu_ap/widgets/school_login_progress_banner.dart';
 import 'package:nsysu_ap/widgets/share_data_widget.dart';
 import 'package:nsysu_crawler/nsysu_crawler.dart'
-    show GraduationHelper, TuitionHelper;
+    show GraduationHelper, StudentLeaveHelper, TuitionHelper;
 
 class MyApp extends StatefulWidget {
   const MyApp({super.key});
@@ -70,6 +71,7 @@ class MyAppState extends State<MyApp> with WidgetsBindingObserver {
       }),
       Future<void>.sync(GraduationHelper.instance.logout),
       Future<void>.sync(TuitionHelper.instance.logout),
+      Future<void>.sync(StudentLeaveHelper.instance.logout),
     ]);
   }
 
@@ -227,6 +229,8 @@ class MyAppState extends State<MyApp> with WidgetsBindingObserver {
                 ScorePage.routerName: (BuildContext context) => ScorePage(),
                 GraduationReportPage.routerName: (BuildContext context) =>
                     const GraduationReportPage(),
+                StudentLeavePage.routerName: (BuildContext context) =>
+                    const StudentLeavePage(),
                 SettingPage.routerName: (BuildContext context) => SettingPage(),
               },
               theme: ApTheme.light(seedColor),

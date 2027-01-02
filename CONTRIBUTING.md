@@ -49,12 +49,14 @@ fvm dart run tool/pre_commit.dart
 除了 Flutter 官方文件列出的 `clang`、`cmake`、`ninja-build`、`pkg-config`、`libgtk-3-dev`，本專案在 Ubuntu / Debian 上還需要：
 
 ```bash
-sudo apt-get install -y liblzma-dev lld llvm libwebkit2gtk-4.1-dev
+sudo apt-get install -y liblzma-dev lld llvm libwebkit2gtk-4.1-dev xdg-desktop-portal xdg-desktop-portal-gtk
 ```
 
 - `liblzma-dev`：`linux/flutter/CMakeLists.txt` 以 `pkg_check_modules` 要求 `liblzma`。
 - `lld`、`llvm`：`objective_c` 套件的 native-assets build hook 會尋找 `ld.lld` 與 `llvm-ar`。
 - `libwebkit2gtk-4.1-dev`：登入流程使用的 `desktop_webview_window`。
+
+執行時，附件選檔需要 `xdg-desktop-portal` 和支援 FileChooser 的後端。上方指令使用 GTK 後端。若桌面環境已安裝 `xdg-desktop-portal-gnome` 或 `xdg-desktop-portal-kde`，可省略 `xdg-desktop-portal-gtk`。請在桌面工作階段開啟「學生請假」，確認選擇附件時會出現選檔視窗。
 
 若第一次 CMake configure 因缺套件而失敗，補裝後請先 `rm -rf build/linux` 再建置；否則 CMake cache 會保留預設的 `/usr/local` 安裝路徑而出現 `Permission denied`。
 

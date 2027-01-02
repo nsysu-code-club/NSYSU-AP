@@ -219,7 +219,7 @@ void main() {
       final _LoginFuture manual = session.loginAs(account, password: password);
       clients.last.reject(code);
       final ApiResult<GeneralResponse>? result = await manual;
-      expect((result as ApiError<GeneralResponse>).response.statusCode, code);
+      expect((result! as ApiError<GeneralResponse>).response.statusCode, code);
       expect(session.restoreFailure, isNull);
       expect(session.isAuthenticated, isFalse);
       start(restart: true);
