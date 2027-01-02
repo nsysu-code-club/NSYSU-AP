@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:characters/characters.dart';
@@ -96,6 +97,7 @@ class StudentLeaveFormConstraints {
     required List<String> startTimes,
     required List<String> endTimes,
     required this.maxReasonLength,
+    this.reasonLengthInCodeUnits = true,
     required List<String> allowedAttachmentExtensions,
     required this.maxAttachmentBytes,
   }) : leaveTypes = List<StudentLeaveType>.unmodifiable(leaveTypes),
@@ -143,8 +145,13 @@ class StudentLeaveFormConstraints {
   final List<String> startTimes;
   final List<String> endTimes;
   final int maxReasonLength;
+  final bool reasonLengthInCodeUnits;
   final List<String> allowedAttachmentExtensions;
   final int maxAttachmentBytes;
+
+  // HTML maxlength uses UTF-16. A plain 字 hint counts visible characters.
+  int reasonLength(String text) =>
+      reasonLengthInCodeUnits ? text.length : text.characters.length;
 
   StudentLeaveRequestIssue? validate(
     StudentLeaveRequest request, {
@@ -161,7 +168,7 @@ class StudentLeaveFormConstraints {
 
     if (!_inRange(request.startDateTime, firstStartDate, lastStartDate) ||
         !_inRange(request.endDateTime, firstEndDate, lastEndDate) ||
-        !request.endDateTime.isAfter(request.startDateTime)) {
+        !_minute(request.endDateTime).isAfter(_minute(request.startDateTime))) {
       return StudentLeaveRequestIssue.invalidDateRange;
     }
     if (!startTimes.contains(leaveTime(request.startDateTime)) ||
@@ -171,7 +178,7 @@ class StudentLeaveFormConstraints {
 
     final String reason = request.reason.trim();
     if (reason.isEmpty) return StudentLeaveRequestIssue.emptyReason;
-    if (reason.characters.length > maxReasonLength) {
+    if (reasonLength(reason) > maxReasonLength) {
       return StudentLeaveRequestIssue.reasonTooLong;
     }
 
@@ -207,6 +214,10 @@ class StudentLeaveFormConstraints {
         .toLowerCase();
     return allowedAttachmentExtensions.contains(extension);
   }
+
+  // SIS receives wall-clock dates and HH:mm, with no zone or seconds.
+  static DateTime _minute(DateTime value) =>
+      DateTime(value.year, value.month, value.day, value.hour, value.minute);
 
   static DateTime _dateOnly(DateTime value) =>
       DateTime(value.year, value.month, value.day);
@@ -365,7 +376,25 @@ class StudentLeaveAttachment {
   }
 }
 
-final RegExp _failed = RegExp('不成功|失敗|錯誤|未完成|異常');
+final RegExp _failed = RegExp('不成功|未成功|未存檔|失敗|錯誤|未完成|異常');
+final RegExp _submitted = RegExp(
+  r'^(?:(?:請?假單|資料)(?:新增成功|已新增|送出成功|存檔成功)|新增成功)[!！。]?$',
+);
+final RegExp _deleted = RegExp(r'^(?:請?假單|資料)?刪除(?:成功|完成)[!！。]?$');
+final RegExp _alert = RegExp(r'''alert\s*\(\s*(["'])(.*?)\1\s*\)''');
+
+// SIS may return plain status lines or JavaScript alerts. Generic words
+// such as 成功 can also describe unrelated steps like uploading a file.
+bool? _operationResult(String text, RegExp success) {
+  if (_failed.hasMatch(text)) return false;
+  final messages = <String>[
+    ...const LineSplitter().convert(text),
+    for (final match in _alert.allMatches(text)) match[2]!,
+  ];
+  return messages.any((message) => success.hasMatch(message.trim()))
+      ? true
+      : null;
+}
 
 class StudentLeaveSubmitResult {
   const StudentLeaveSubmitResult({
@@ -380,9 +409,7 @@ class StudentLeaveSubmitResult {
 
   bool? get looksSuccessful {
     final String statusText = _submitResultStatusText(confirmation, body);
-    if (_failed.hasMatch(statusText)) return false;
-    if (RegExp('成功|完成|已新增|存檔').hasMatch(statusText)) return true;
-    return null;
+    return _operationResult(statusText, _submitted);
   }
 }
 
@@ -393,28 +420,15 @@ String _submitResultStatusText(
   // messages is a filtered, six-line display summary. Read the complete
   // response so a later error or a status omitted from that summary survives.
   // Script-only SIS responses have no parsed text, so retain the body fallback.
-  final List<String> resultLines =
-      <String>[
-            if (confirmation.rawText.trim().isNotEmpty)
-              confirmation.rawText
-            else
-              body,
-            ...confirmation.messages,
-          ]
-          .expand((String text) => text.split(RegExp(r'[\r\n]+')))
-          .map((String line) => line.trim())
-          .where(
-            (String line) => line.isNotEmpty && !_isSubmitInstructionLine(line),
-          )
-          .toList();
-  return resultLines.join('\n');
-}
-
-bool _isSubmitInstructionLine(String line) {
-  final String text = line.trim();
-  return text.startsWith(RegExp(r'^\(\d+\)')) ||
-      text.startsWith('請同學') ||
-      text.contains('注意以下說明');
+  final String text = confirmation.rawText.trim().isEmpty
+      ? body
+      : confirmation.rawText;
+  final RegExp instruction = RegExp(r'^(?:\(\d+\)|請同學)|注意以下說明');
+  return <String>[text, ...confirmation.messages]
+      .expand(const LineSplitter().convert)
+      .map((String line) => line.trim())
+      .where((String line) => line.isNotEmpty && !instruction.hasMatch(line))
+      .join('\n');
 }
 
 class StudentLeaveDeleteResult {
@@ -430,11 +444,7 @@ class StudentLeaveDeleteResult {
     // SIS may finish the deletion before returning HTTP 503. The caller must
     // refresh the records to determine the outcome instead of retrying it.
     if (statusCode == 503) return null;
-    if (_failed.hasMatch(body)) return false;
-    if (body.contains('刪除') && (body.contains('成功') || body.contains('完成'))) {
-      return true;
-    }
-    return null;
+    return _operationResult(body, _deleted);
   }
 }
 
@@ -453,30 +463,10 @@ class StudentLeavePreviewResult {
 }
 
 class StudentLeaveConfirmForm {
-  const StudentLeaveConfirmForm({required this.action, required this.fields})
-    : _sessionIdentity = null;
-
-  StudentLeaveConfirmForm._bound({
-    required this.action,
-    required Map<String, String> fields,
-    required Object sessionIdentity,
-  }) : fields = Map<String, String>.unmodifiable(fields),
-       _sessionIdentity = sessionIdentity;
+  const StudentLeaveConfirmForm({required this.action, required this.fields});
 
   final String action;
   final Map<String, String> fields;
-  final Object? _sessionIdentity;
-
-  StudentLeaveConfirmForm bindToSession(Object sessionIdentity) {
-    return StudentLeaveConfirmForm._bound(
-      action: action,
-      fields: fields,
-      sessionIdentity: sessionIdentity,
-    );
-  }
-
-  bool isBoundToSession(Object sessionIdentity) =>
-      identical(_sessionIdentity, sessionIdentity);
 }
 
 class StudentLeaveConfirmation {

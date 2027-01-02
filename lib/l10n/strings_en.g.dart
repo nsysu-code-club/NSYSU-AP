@@ -73,10 +73,8 @@ class AppLocalizationsEn extends AppLocalizations with BaseTranslations<AppLocal
 	@override String get studentLeaveDeleteSuccess => 'Leave request deleted';
 	@override String get studentLeaveDeleteFailedTitle => 'Leave deletion failed';
 	@override String get studentLeaveDeleteFailed => 'Leave deletion failed. Please check the school system before trying again.';
-	@override String get studentLeaveDeleteUnknownTitle => 'Deletion needs confirmation';
 	@override String get studentLeaveDeleteUnknownResult => 'The deletion result is unknown. Check the refreshed list before trying again.';
 	@override String get studentLeaveEmpty => 'No leave records for this semester';
-	@override String get studentLeaveNumber => 'Request No.';
 	@override String studentLeaveYearSemester({required Object year, required Object semester}) => 'Academic Year ${year}, Semester ${semester}';
 	@override String get studentLeaveTutorStatus => 'Tutor';
 	@override String get studentLeaveChairStatus => 'Department Chair';
@@ -243,10 +241,8 @@ extension on AppLocalizationsEn {
 			'studentLeaveDeleteSuccess' => 'Leave request deleted',
 			'studentLeaveDeleteFailedTitle' => 'Leave deletion failed',
 			'studentLeaveDeleteFailed' => 'Leave deletion failed. Please check the school system before trying again.',
-			'studentLeaveDeleteUnknownTitle' => 'Deletion needs confirmation',
 			'studentLeaveDeleteUnknownResult' => 'The deletion result is unknown. Check the refreshed list before trying again.',
 			'studentLeaveEmpty' => 'No leave records for this semester',
-			'studentLeaveNumber' => 'Request No.',
 			'studentLeaveYearSemester' => ({required Object year, required Object semester}) => 'Academic Year ${year}, Semester ${semester}',
 			'studentLeaveTutorStatus' => 'Tutor',
 			'studentLeaveChairStatus' => 'Department Chair',

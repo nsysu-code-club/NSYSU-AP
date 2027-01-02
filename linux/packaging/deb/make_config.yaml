@@ -30,3 +30,5 @@ dependencies:
   - libwebkit2gtk-4.1-0
   - liblzma5
   - libblkid1
+  - xdg-desktop-portal
+  - xdg-desktop-portal-gtk | xdg-desktop-portal-gnome | xdg-desktop-portal-kde

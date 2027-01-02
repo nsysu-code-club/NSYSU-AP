@@ -143,17 +143,11 @@ class AppLocalizations with BaseTranslations<AppLocale, AppLocalizations> {
 	/// zh-Hant-TW: '假單刪除失敗，請至校務系統確認後再試。'
 	String get studentLeaveDeleteFailed => '假單刪除失敗，請至校務系統確認後再試。';
 
-	/// zh-Hant-TW: '刪除結果待確認'
-	String get studentLeaveDeleteUnknownTitle => '刪除結果待確認';
-
 	/// zh-Hant-TW: '無法確認刪除結果，請先查看更新後的請假紀錄，避免重複刪除。'
 	String get studentLeaveDeleteUnknownResult => '無法確認刪除結果，請先查看更新後的請假紀錄，避免重複刪除。';
 
 	/// zh-Hant-TW: '這學期還沒有請假紀錄'
 	String get studentLeaveEmpty => '這學期還沒有請假紀錄';
-
-	/// zh-Hant-TW: '假單編號'
-	String get studentLeaveNumber => '假單編號';
 
 	/// zh-Hant-TW: '${year}學年度第${semester}學期'
 	String studentLeaveYearSemester({required Object year, required Object semester}) => '${year}學年度第${semester}學期';
@@ -545,10 +539,8 @@ extension on AppLocalizations {
 			'studentLeaveDeleteSuccess' => '假單已刪除',
 			'studentLeaveDeleteFailedTitle' => '假單刪除失敗',
 			'studentLeaveDeleteFailed' => '假單刪除失敗，請至校務系統確認後再試。',
-			'studentLeaveDeleteUnknownTitle' => '刪除結果待確認',
 			'studentLeaveDeleteUnknownResult' => '無法確認刪除結果，請先查看更新後的請假紀錄，避免重複刪除。',
 			'studentLeaveEmpty' => '這學期還沒有請假紀錄',
-			'studentLeaveNumber' => '假單編號',
 			'studentLeaveYearSemester' => ({required Object year, required Object semester}) => '${year}學年度第${semester}學期',
 			'studentLeaveTutorStatus' => '導師確認',
 			'studentLeaveChairStatus' => '主任確認',

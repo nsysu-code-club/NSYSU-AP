@@ -79,6 +79,14 @@ class FakeSis implements HttpClientAdapter {
     semester: semester,
   );
 
+  Future<ApiResult<Uint8List>> downloadProof({
+    String url = 'https://sis.nsysu.edu.tw/SLAMS/download.php?id=SL1130001',
+  }) => helper.downloadProof(
+    username: 'student',
+    password: 'password',
+    proofUrl: url,
+  );
+
   Future<ApiResult<StudentLeaveDeleteResult>> checkAndDelete() =>
       helper.checkAndDeleteLeave(
         username: 'student',
@@ -86,14 +94,16 @@ class FakeSis implements HttpClientAdapter {
         leaveNumber: 'SL1130001',
       );
 
-  Future<ApiResult<GeneralResponse>> check() => helper.checkLeaveDeletion(
-    username: 'student',
-    password: 'password',
-    leaveNumber: 'SL1130001',
-  );
+  Future<ApiResult<GeneralResponse>> check([String number = 'SL1130001']) =>
+      helper.checkLeaveDeletion(
+        username: 'student',
+        password: 'password',
+        leaveNumber: number,
+      );
 
-  Future<ApiResult<StudentLeaveDeleteResult>> delete() =>
-      helper.deleteLeave(leaveNumber: 'SL1130001');
+  Future<ApiResult<StudentLeaveDeleteResult>> delete([
+    String number = 'SL1130001',
+  ]) => helper.deleteLeave(leaveNumber: number);
 
   Future<ApiResult<StudentLeavePreviewResult>> preview({
     StudentLeaveAttachment? attachment,

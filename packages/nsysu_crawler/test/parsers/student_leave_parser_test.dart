@@ -14,6 +14,19 @@ void main() {
   group('parseStudentLeaveRecords', () {
     final recordsHtml = _fixture('records');
 
+    test('a truncated row invalidates the entire records page', () {
+      final truncated = recordsHtml.replaceFirst('<td></td>', '');
+      expect(tryParseStudentLeaveRecords(truncated), isNull);
+    });
+
+    test('an explicit empty semester may use a single spanning cell', () {
+      final empty = recordsHtml.replaceFirst(
+        RegExp(r'<tr>\s*<td>.*</tr>', dotAll: true),
+        '<tr><td colspan="10">無請假紀錄</td></tr>',
+      );
+      expect(tryParseStudentLeaveRecords(empty), isEmpty);
+    });
+
     test('layout tables do not duplicate records or shift columns', () {
       final records = parseStudentLeaveRecords(
         '<table><tr><td>$recordsHtml</td></tr></table>',
@@ -130,6 +143,38 @@ void main() {
   group('parseStudentLeaveFormConstraints', () {
     final addHtml = _fixture('add_form');
 
+    test('HTML maxlength overrides a visible character hint', () {
+      final hint = parseStudentLeaveFormConstraints(addHtml)!;
+      final attribute = parseStudentLeaveFormConstraints(
+        addHtml.replaceFirst('<textarea', '<textarea maxlength="8"'),
+      )!;
+      expect(hint.reasonLength('👨‍👩‍👦'), 1);
+      expect(attribute.maxReasonLength, 8);
+      expect(attribute.reasonLength('👨‍👩‍👦'), 8);
+    });
+
+    test('rejects disabled and foreign controls in the add form', () {
+      for (final String attribute in ['disabled', 'form="other"']) {
+        expect(
+          parseStudentLeaveFormConstraints(
+            addHtml.replaceFirst(
+              '<select name="class_name"',
+              '<select $attribute name="class_name"',
+            ),
+          ),
+          isNull,
+        );
+      }
+      expect(
+        parseStudentLeaveFormConstraints(
+          addHtml
+              .replaceFirst('<select', '<fieldset disabled><select')
+              .replaceFirst('</select>', '</select></fieldset>'),
+        ),
+        isNull,
+      );
+    });
+
     test('skips disabled groups for leave types and time slots', () {
       final html = addHtml.replaceAllMapped(
         RegExp('<option value="(11|09:30)">[^<]+</option>'),
@@ -240,6 +285,10 @@ void main() {
       expect(result.endTimes, <String>['09:30']);
       expect(result.maxAttachmentBytes, 1572864);
 
+      for (final String prefix in ['<select form="other"', '<form><select']) {
+        final foreign = html.replaceFirst('<select', prefix);
+        expect(parseStudentLeaveFormConstraints(foreign), isNull);
+      }
       final ambiguousHtml = html.replaceFirst(
         '<select name="class_name"><option value="12">事假</option></select>',
         '<select name="class_name"><option value="12">事假</option></select>\n'
@@ -437,43 +486,58 @@ void main() {
       },
     );
 
-    test('rejects untrusted or ambiguous confirmation forms', () {
+    test('each nested course row retains repeated and blank cells', () {
+      const html = '''
+        <table><tr><td><table>
+          <tr><td>請假期間課程名稱</td></tr>
+          <tr><th>日期</th><th>節次</th><th>任課教師</th><th>課目名稱</th></tr>
+          <tr><td>08-11</td><td>1</td><td>王老師</td><td>資料結構</td></tr>
+          <tr><td>08-11</td><td></td><td>王老師</td><td>演算法</td></tr>
+          <tr><td>08-12</td><td>1</td><td>王老師</td><td>資料結構</td></tr>
+        </table></td></tr></table>
+      ''';
+      final sections = parseStudentLeaveConfirmation(html).sections;
       expect(
-        parseStudentLeaveConfirmForm(
-          confirmHtml.replaceFirst(
-            'action="SLAMS_stuLeave_add_act.php"',
-            'action="https://evil.example/collect"',
-          ),
-        ),
-        isNull,
+        sections.map((section) => section.fields.map((field) => field.value)),
+        [
+          ['08-11', '1', '王老師', '資料結構'],
+          ['08-11', '空', '王老師', '演算法'],
+          ['08-12', '1', '王老師', '資料結構'],
+        ],
       );
+    });
+
+    test('long notices do not crowd out preview warnings', () {
+      final notices = List.generate(8, (i) => '($i)請確認資料<br>').join();
+      final confirmation = parseStudentLeaveConfirmation(
+        '<p>請同學注意以下說明：</p>$notices<p>假單時間有錯誤</p>',
+      );
+      expect(confirmation.messages, contains('假單時間有錯誤'));
+    });
+
+    test('rejects untrusted or ambiguous confirmation forms', () {
+      const field = '<input type="hidden" name="Lclass" value="stu" />';
+      StudentLeaveConfirmForm? withControls(String controls) =>
+          parseStudentLeaveConfirmForm(
+            confirmHtml.replaceFirst(field, '$field\n$controls'),
+          );
+
+      final external = confirmHtml.replaceFirst(
+        'action="SLAMS_stuLeave_add_act.php"',
+        'action="https://evil.example/collect"',
+      );
+      expect(parseStudentLeaveConfirmForm(external), isNull);
       expect(parseStudentLeaveConfirmForm('$confirmHtml$confirmHtml'), isNull);
       expect(
-        parseStudentLeaveConfirmForm(
-          confirmHtml.replaceFirst(
-            '<input type="hidden" name="Lclass" value="stu" />',
-            '<input type="hidden" name="Lclass" value="stu" />\n'
-                '<input type="hidden" name="Lclass" value="duplicate" />',
-          ),
-        ),
+        withControls('<input type="hidden" name="Lclass" value="duplicate" />'),
         isNull,
       );
-      final disabledDuplicate = parseStudentLeaveConfirmForm(
-        confirmHtml.replaceFirst(
-          '<input type="hidden" name="Lclass" value="stu" />',
-          '<input type="hidden" name="Lclass" value="stu" />\n'
-              '<input type="hidden" name="Lclass" value="ignored" '
-              'disabled />',
-        ),
+      final disabledDuplicate = withControls(
+        '<input type="hidden" name="Lclass" value="ignored" disabled />',
       );
-      expect(disabledDuplicate, isNotNull);
-      expect(disabledDuplicate!.fields['Lclass'], 'stu');
+      expect(disabledDuplicate?.fields['Lclass'], 'stu');
 
-      final effectivelyDisabled = parseStudentLeaveConfirmForm(
-        confirmHtml.replaceFirst(
-          '<input type="hidden" name="Lclass" value="stu" />',
-          '''
-<input type="hidden" name="Lclass" value="stu" />
+      final effectivelyDisabled = withControls('''
 <fieldset disabled>
   <input name="Lclass" value="fieldset-ignored" />
 </fieldset>
@@ -483,9 +547,7 @@ void main() {
     <option selected value="ignored">ignored</option>
   </optgroup>
 </select>
-''',
-        ),
-      );
+''');
       expect(effectivelyDisabled, isNotNull);
       expect(effectivelyDisabled!.fields['Lclass'], 'stu');
       expect(effectivelyDisabled.fields['otherOwner'], isNull);

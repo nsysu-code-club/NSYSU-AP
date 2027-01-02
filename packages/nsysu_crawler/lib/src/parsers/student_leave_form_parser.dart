@@ -23,7 +23,9 @@ StudentLeaveFormConstraints? parseStudentLeaveFormConstraints(String html) {
   if (form == null) return null;
   dom.Element? control(String selector) {
     final List<dom.Element> nested = form.querySelectorAll(selector);
+    // Malformed SIS tables can leave controls outside every form.
     return (nested.isEmpty ? document.querySelectorAll(selector) : nested)
+        .where((dom.Element element) => _eligibleControl(element, form))
         .singleOrNull;
   }
 
@@ -42,19 +44,18 @@ StudentLeaveFormConstraints? parseStudentLeaveFormConstraints(String html) {
 
   final dom.Element? startDateInput = control('input[name="start_date"]');
   final dom.Element? endDateInput = control('input[name="end_date"]');
-  final DateTime? firstDate = _parseSisDate(startDateInput?.attributes['min']);
+  if (startDateInput == null || endDateInput == null) return null;
+  final DateTime? firstDate = _parseSisDate(startDateInput.attributes['min']);
   final DateTime? lastDate = _parseSisDate(
-    startDateInput?.attributes['max'] ?? endDateInput?.attributes['max'],
+    startDateInput.attributes['max'] ?? endDateInput.attributes['max'],
   );
   // SIS datechange('date', start) replaces end_date.min with the selected
   // start date. Its initial min is not a fixed limit on retrospective leave.
   // The picker and request validation enforce end > start separately.
   final DateTime? lastEndDate = _parseSisDate(
-    endDateInput?.attributes['max'] ?? startDateInput?.attributes['max'],
+    endDateInput.attributes['max'] ?? startDateInput.attributes['max'],
   );
-  final int? maxReasonLength = _maxReasonLength(
-    control('textarea[name="sla_cont"]'),
-  );
+  final reasonLimit = _reasonLimit(control('textarea[name="sla_cont"]'));
   final List<String> allowedExtensions = _attachmentExtensions(
     control('input[name="upload_file"]'),
     document,
@@ -63,7 +64,7 @@ StudentLeaveFormConstraints? parseStudentLeaveFormConstraints(String html) {
   if (firstDate == null ||
       lastDate == null ||
       lastEndDate == null ||
-      maxReasonLength == null ||
+      reasonLimit == null ||
       allowedExtensions.singleOrNull != 'pdf' ||
       maxAttachmentBytes == null) {
     return null;
@@ -79,7 +80,8 @@ StudentLeaveFormConstraints? parseStudentLeaveFormConstraints(String html) {
       lastEndDate: lastEndDate,
       startTimes: _selectValues(control('select[name="start_time"]')),
       endTimes: _selectValues(control('select[name="end_time"]')),
-      maxReasonLength: maxReasonLength,
+      maxReasonLength: reasonLimit.limit,
+      reasonLengthInCodeUnits: reasonLimit.codeUnits,
       allowedAttachmentExtensions: allowedExtensions,
       maxAttachmentBytes: maxAttachmentBytes,
     );
@@ -117,7 +119,7 @@ StudentLeaveConfirmForm? _confirmForm(dom.Document document) {
   }
   return StudentLeaveConfirmForm(
     action: form.attributes['action']!,
-    fields: fields,
+    fields: Map<String, String>.unmodifiable(fields),
   );
 }
 
@@ -163,15 +165,28 @@ Map<String, String>? _extractFormFields(dom.Element form) {
   return fields;
 }
 
-bool _isSuccessfulFormControl(dom.Element element, dom.Element form) {
+bool _eligibleControl(dom.Element element, dom.Element form) {
   final String? formOwner = element.attributes['form'];
   if (formOwner != null && (formOwner.isEmpty || form.id != formOwner)) {
     return false;
   }
-  if (element.attributes['disabled'] != null ||
-      _hasDisabledFieldsetAncestor(element, form)) {
-    return false;
+  if (element.attributes.containsKey('disabled')) return false;
+  dom.Element? ancestor = element.parent;
+  while (ancestor != null) {
+    if (ancestor.localName == 'fieldset' &&
+        ancestor.attributes.containsKey('disabled')) {
+      return false;
+    }
+    if (formOwner == null && ancestor.localName == 'form' && ancestor != form) {
+      return false;
+    }
+    ancestor = ancestor.parent;
   }
+  return true;
+}
+
+bool _isSuccessfulFormControl(dom.Element element, dom.Element form) {
+  if (!_eligibleControl(element, form)) return false;
   if (element.localName != 'input') return true;
   final String type = (element.attributes['type'] ?? 'text').toLowerCase();
   if (<String>{'button', 'file', 'image', 'reset', 'submit'}.contains(type)) {
@@ -182,18 +197,6 @@ bool _isSuccessfulFormControl(dom.Element element, dom.Element form) {
     return false;
   }
   return true;
-}
-
-bool _hasDisabledFieldsetAncestor(dom.Element element, dom.Element form) {
-  dom.Element? ancestor = element.parent;
-  while (ancestor != null && ancestor != form) {
-    if (ancestor.localName == 'fieldset' &&
-        ancestor.attributes['disabled'] != null) {
-      return true;
-    }
-    ancestor = ancestor.parent;
-  }
-  return false;
 }
 
 bool _isEnabledOption(dom.Element option) {
@@ -236,18 +239,23 @@ List<String> _selectValues(dom.Element? select) {
   return values.toList();
 }
 
-int? _maxReasonLength(dom.Element? reasonField) {
+({int limit, bool codeUnits})? _reasonLimit(dom.Element? reasonField) {
   if (reasonField == null) return null;
   final int? attributeValue = int.tryParse(
     reasonField.attributes['maxlength'] ?? '',
   );
-  if (attributeValue != null && attributeValue > 0) return attributeValue;
+  if (attributeValue != null && attributeValue >= 0) {
+    return (limit: attributeValue, codeUnits: true);
+  }
 
   final String hint = <String>[
     reasonField.attributes['placeholder'] ?? '',
     reasonField.parent?.text ?? '',
   ].join(' ');
-  return int.tryParse(RegExp(r'(\d+)\s*字').firstMatch(hint)?.group(1) ?? '');
+  final int? limit = int.tryParse(
+    RegExp(r'(\d+)\s*字').firstMatch(hint)?.group(1) ?? '',
+  );
+  return limit == null ? null : (limit: limit, codeUnits: false);
 }
 
 List<String> _attachmentExtensions(

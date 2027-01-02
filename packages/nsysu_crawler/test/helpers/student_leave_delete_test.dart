@@ -40,6 +40,31 @@ void main() {
     },
   );
 
+  for (final type in [
+    DioExceptionType.connectionTimeout,
+    DioExceptionType.receiveTimeout,
+  ]) {
+    test('delete distinguishes $type without retrying', () async {
+      final sis = FakeSis(
+        beforeResponse: (RequestOptions options) async {
+          if (options.uri.queryParameters['act'] == 'del') {
+            throw DioException(requestOptions: options, type: type);
+          }
+        },
+      );
+      final result = await sis.checkAndDelete();
+      if (type == DioExceptionType.connectionTimeout) {
+        expect(result, isA<ApiFailure<StudentLeaveDeleteResult>>());
+      } else {
+        expect(
+          (result as ApiSuccess<StudentLeaveDeleteResult>).data.looksSuccessful,
+          isNull,
+        );
+      }
+      expect(sis.actions, <String>['check', 'del']);
+    });
+  }
+
   for (final String step in <String>['check', 'del']) {
     test(
       'a deadline during $step only leaves an actual deletion uncertain',
@@ -173,52 +198,28 @@ void main() {
   test('leave deletion follows the SIS check then delete sequence', () async {
     final sis = FakeSis();
 
-    final checkResult = await sis.helper.checkLeaveDeletion(
-      username: 'student',
-      password: 'password',
-      leaveNumber: 'B1232450051150811',
-    );
-    final result = await sis.helper.deleteLeave(
-      leaveNumber: 'B1232450051150811',
-    );
+    const number = 'B1232450051150811';
+    final checkResult = await sis.check(number);
+    final result = await sis.delete(number);
 
     expect(checkResult, isA<ApiSuccess<GeneralResponse>>());
     expect(result, isA<ApiSuccess<StudentLeaveDeleteResult>>());
     expect(sis.requestUris, hasLength(2));
     expect(sis.actions, <String?>['check', 'del']);
-    expect(
-      sis.requestUris.map((Uri uri) => uri.queryParameters['SLA_SNO']),
-      <String?>['B1232450051150811', 'B1232450051150811'],
-    );
+    expect(sis.requestUris.map((Uri uri) => uri.queryParameters['SLA_SNO']), [
+      number,
+      number,
+    ]);
 
     final int requestCount = sis.requests.length;
-    expect(
-      await sis.helper.deleteLeave(leaveNumber: 'B1232450051150811'),
-      isA<ApiError<StudentLeaveDeleteResult>>(),
-    );
+    expect(await sis.delete(number), isA<ApiError<StudentLeaveDeleteResult>>());
     expect(sis.requests, hasLength(requestCount));
   });
-
-  test(
-    'leave deletion check rejects an unrelated successful response',
-    () async {
-      final sis = FakeSis(
-        responseFactory: (_) => htmlResponse('<html>maintenance</html>'),
-      );
-
-      final checkResult = await sis.check();
-      final deleteResult = await sis.delete();
-
-      expect(checkResult, isA<ApiError<GeneralResponse>>());
-      expect(deleteResult, isA<ApiError<StudentLeaveDeleteResult>>());
-      expect(sis.requests, hasLength(1));
-      expect(sis.requestUris.single.queryParameters['act'], 'check');
-    },
-  );
 
   test('leave deletion check rejects HTML and ambiguous responses', () async {
     const List<String> rejectedResponses = <String>[
       '',
+      '<html>maintenance</html>',
       'false',
       'TF',
       '<html>F</html>',
@@ -239,6 +240,8 @@ void main() {
         isA<ApiError<GeneralResponse>>(),
         reason: response,
       );
+      expect(await sis.delete(), isA<ApiError<StudentLeaveDeleteResult>>());
+      expect(sis.requestUris.single.queryParameters['act'], 'check');
     }
   });
 

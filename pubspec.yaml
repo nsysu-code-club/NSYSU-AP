@@ -49,14 +49,6 @@ dev_dependencies:
 dependency_overrides:
   google_sign_in: 6.2.1
   google_sign_in_ios: 5.7.6
-  # intl: 0.20.2
-  # flutter_inappwebview: ^6.0.0
-  # ap_common:
-  #   path: ../ap_common/packages/ap_common
-  # ap_common_flutter_ui:
-  #   path: ../ap_common/packages/ap_common_flutter_ui
-  # ap_common_announcement_ui:
-  #   path: ../ap_common/packages/ap_common_announcement_ui
 
 flutter:
 

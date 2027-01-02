@@ -32,6 +32,9 @@ class _StudentLeaveResultPageState extends State<StudentLeaveResultPage> {
     final StudentLeaveConfirmForm? confirmForm = submitResult == null
         ? widget.previewResult?.confirmForm
         : null;
+    final Iterable<String> messages = confirmForm == null
+        ? confirmation.messages
+        : _previewMessages(confirmation);
     return Scaffold(
       appBar: AppBar(title: Text(app.studentLeaveResult)),
       body: Column(
@@ -40,10 +43,7 @@ class _StudentLeaveResultPageState extends State<StudentLeaveResultPage> {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(16.0, 8.0, 16.0, 24.0),
               children: <Widget>[
-                _ConfirmationHeader(
-                  isPreview: confirmForm != null,
-                  submitResult: submitResult,
-                ),
+                _ConfirmationHeader(submitResult),
                 if (confirmForm != null && confirmation.noticeLines.isNotEmpty)
                   Card.outlined(
                     clipBehavior: Clip.antiAlias,
@@ -59,9 +59,8 @@ class _StudentLeaveResultPageState extends State<StudentLeaveResultPage> {
                           ),
                       ],
                     ),
-                  )
-                else if (confirmForm == null &&
-                    confirmation.messages.isNotEmpty)
+                  ),
+                if (messages.isNotEmpty)
                   Card.outlined(
                     child: ListTile(
                       leading: const Icon(Icons.info_outline),
@@ -69,8 +68,7 @@ class _StudentLeaveResultPageState extends State<StudentLeaveResultPage> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         spacing: 6,
                         children: <Widget>[
-                          for (final String message in confirmation.messages)
-                            Text(_localizedConfirmationText(message)),
+                          for (final String message in messages) Text(message),
                         ],
                       ),
                     ),
@@ -141,6 +139,13 @@ class _StudentLeaveResultPageState extends State<StudentLeaveResultPage> {
       ),
       progress: app.studentLeaveSubmitting,
       failure: app.studentLeaveSubmitFailed,
+      onFailure: (DioException error) {
+        // The confirmation is single-use. Keep the draft for a new preview.
+        if (error.type == DioExceptionType.connectionTimeout &&
+            ModalRoute.of(context)?.isCurrent == true) {
+          Navigator.of(context).pop(false);
+        }
+      },
     );
     if (!mounted || data == null) return;
     final bool? looksSuccessful = data.looksSuccessful;
@@ -149,11 +154,7 @@ class _StudentLeaveResultPageState extends State<StudentLeaveResultPage> {
       return;
     }
     if (looksSuccessful == null) {
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(content: Text(app.studentLeaveSubmitUnknownResult)),
-        );
+      _showUnknownResult(context, app.studentLeaveSubmitUnknownResult);
     } else {
       UiUtil.instance.showToast(context, app.studentLeaveSubmitSuccess);
     }
@@ -161,13 +162,22 @@ class _StudentLeaveResultPageState extends State<StudentLeaveResultPage> {
   }
 }
 
-class _ConfirmationHeader extends StatelessWidget {
-  const _ConfirmationHeader({
-    required this.isPreview,
-    required this.submitResult,
-  });
+Iterable<String> _previewMessages(StudentLeaveConfirmation confirmation) {
+  final Set<String> shown = <String>{
+    ...confirmation.noticeLines,
+    for (final StudentLeaveConfirmationSection section in confirmation.sections)
+      section.title,
+  };
+  final RegExp instruction = RegExp(r'^請確認假單資料[。！!]?$');
+  return confirmation.messages.toSet().where(
+    (String message) =>
+        !shown.contains(message) && !instruction.hasMatch(message),
+  );
+}
 
-  final bool isPreview;
+class _ConfirmationHeader extends StatelessWidget {
+  const _ConfirmationHeader(this.submitResult);
+
   final StudentLeaveSubmitResult? submitResult;
 
   @override
@@ -178,7 +188,7 @@ class _ConfirmationHeader extends StatelessWidget {
       Color foreground,
       IconData icon,
       String title,
-    ) = isPreview
+    ) = submitResult == null
         ? (
             colors.primaryContainer,
             colors.onPrimaryContainer,
@@ -230,7 +240,15 @@ class _ConfirmationFieldRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final String label = _localizedConfirmationText(field.label);
-    final String value = _localizedConfirmationText(field.value);
+    // Only known categorical fields contain translated SIS labels.
+    final String value = switch (field.label) {
+      '假別' ||
+      '課程審核' ||
+      '導師審核' ||
+      '系主任審核' ||
+      '證明文件' => _localizedConfirmationText(field.value),
+      _ => field.value,
+    };
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6.0),
       child: Row(

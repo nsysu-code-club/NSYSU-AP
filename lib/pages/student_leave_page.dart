@@ -32,6 +32,7 @@ class _StudentLeavePageState extends State<StudentLeavePage> {
   late final List<StudentLeaveSemester> _semesterOptions;
   late StudentLeaveSemester _selectedSemester;
   Future<void>? _recordsRefresh;
+  bool _refreshAfterDelete = false;
   String? _deletingRecordNumber;
   String? _openingProofUrl;
 
@@ -145,7 +146,9 @@ class _StudentLeavePageState extends State<StudentLeavePage> {
 
   Future<void> _openAddPage() async {
     final bool? shouldRefresh = await Navigator.of(context).push<bool>(
-      MaterialPageRoute<bool>(builder: (_) => const StudentLeaveAddPage()),
+      MaterialPageRoute<bool>(
+        builder: (_) => StudentLeaveAddPage(helper: widget.helper),
+      ),
     );
     if (mounted && shouldRefresh == true) await _getRecords();
   }
@@ -156,38 +159,26 @@ class _StudentLeavePageState extends State<StudentLeavePage> {
   });
 
   Future<void> _refresh() async {
-    while (mounted) {
-      final StudentLeaveSemester semester = _selectedSemester;
-      await _loadRecords(semester);
-      if (semester == _selectedSemester) return;
-    }
-  }
-
-  Future<void> _loadRecords(StudentLeaveSemester semester) async {
     setState(() => state = const DataLoading<List<StudentLeaveRecord>>());
-    final ApiResult<List<StudentLeaveRecord>> result = await _studentLeaveHelper
-        .getLeaveRecords(
-          username: SelcrsHelper.instance.username,
-          password: SelcrsHelper.instance.password,
-          semester: semester,
-        );
-    if (!mounted || semester != _selectedSemester) return;
-    switch (result) {
-      case ApiSuccess<List<StudentLeaveRecord>>(
-        :final List<StudentLeaveRecord> data,
-      ):
-        setState(() {
-          state = data.isEmpty
-              ? const DataEmpty<List<StudentLeaveRecord>>()
-              : DataLoaded<List<StudentLeaveRecord>>(data);
-        });
-      case ApiError<List<StudentLeaveRecord>>():
-        setState(() => state = const DataError<List<StudentLeaveRecord>>());
-      case ApiFailure<List<StudentLeaveRecord>>(:final DioException exception):
-        if (exception.i18nMessage != null) {
-          UiUtil.instance.showToast(context, exception.i18nMessage!);
-        }
-        setState(() => state = const DataError<List<StudentLeaveRecord>>());
+    while (mounted) {
+      _refreshAfterDelete = false;
+      final StudentLeaveSemester semester = _selectedSemester;
+      final ApiResult<List<StudentLeaveRecord>> result =
+          await _studentLeaveHelper.getLeaveRecords(
+            username: SelcrsHelper.instance.username,
+            password: SelcrsHelper.instance.password,
+            semester: semester,
+          );
+      if (!mounted) return;
+      if (_refreshAfterDelete || semester != _selectedSemester) continue;
+      if (result case ApiFailure<List<StudentLeaveRecord>>(
+        :final DioException exception,
+      )) {
+        final String? message = exception.i18nMessage;
+        if (message != null) UiUtil.instance.showToast(context, message);
+      }
+      setState(() => state = result.toDataState());
+      return;
     }
   }
 
@@ -230,14 +221,10 @@ class _StudentLeavePageState extends State<StudentLeavePage> {
         if (data.looksSuccessful == true) {
           UiUtil.instance.showToast(context, app.studentLeaveDeleteSuccess);
         } else {
-          ScaffoldMessenger.of(context)
-            ..hideCurrentSnackBar()
-            ..showSnackBar(
-              SnackBar(
-                content: Text(app.studentLeaveDeleteUnknownResult),
-                duration: const Duration(seconds: 5),
-              ),
-            );
+          // A queued refresh may belong to the session invalidated by a
+          // delete timeout. Let it finish, then query the latest semester.
+          _refreshAfterDelete = _recordsRefresh != null;
+          _showUnknownResult(context, app.studentLeaveDeleteUnknownResult);
         }
         await _getRecords();
       case ApiError<StudentLeaveDeleteResult>():

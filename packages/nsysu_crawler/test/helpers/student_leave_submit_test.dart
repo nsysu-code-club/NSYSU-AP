@@ -203,6 +203,12 @@ void main() {
       final int requestsBefore = sis.requests.length;
       final result = await sis.preview(attachment: attachment);
       expect(result, isA<ApiError<StudentLeavePreviewResult>>());
+      if (attachment.filePath != null) {
+        expect(
+          (result as ApiError<StudentLeavePreviewResult>).response.statusCode,
+          StudentLeaveHelper.attachmentUnavailableCode,
+        );
+      }
       expect(sis.requests.length, requestsBefore + 2);
       expect(
         sis.requestUris.skip(requestsBefore).map((Uri uri) => uri.path),
@@ -260,32 +266,61 @@ void main() {
     },
   );
 
-  test(
-    'a lost confirmation response is unknown and cannot be replayed',
-    () async {
+  bool isConfirmation(Uri uri) => uri.path.endsWith('add_act.php');
+
+  for (final type in [
+    DioExceptionType.connectionTimeout,
+    DioExceptionType.receiveTimeout,
+  ]) {
+    test('confirmation distinguishes $type without replaying it', () async {
       final sis = FakeSis(
-        beforeResponse: (RequestOptions options) async {
-          if (options.uri.path.endsWith('add_act.php')) {
-            throw DioException(
-              requestOptions: options,
-              type: DioExceptionType.receiveTimeout,
-            );
+        beforeResponse: (options) async {
+          if (isConfirmation(options.uri)) {
+            throw DioException(requestOptions: options, type: type);
           }
         },
       );
-      final StudentLeaveConfirmForm form = await sis.previewForm();
+      final form = await sis.previewForm();
       final result = await sis.helper.confirmLeave(confirmForm: form);
-      expect(
-        (result as ApiSuccess<StudentLeaveSubmitResult>).data.looksSuccessful,
-        isNull,
-      );
+      if (type == DioExceptionType.connectionTimeout) {
+        expect(result, isA<ApiFailure<StudentLeaveSubmitResult>>());
+      } else {
+        expect(
+          (result as ApiSuccess<StudentLeaveSubmitResult>).data.looksSuccessful,
+          isNull,
+        );
+      }
       expect(
         await sis.helper.confirmLeave(confirmForm: form),
         isA<ApiError<StudentLeaveSubmitResult>>(),
       );
+      expect(sis.requestUris.where(isConfirmation), hasLength(1));
+    });
+  }
+
+  test(
+    'a session change takes precedence over a confirmation timeout',
+    () async {
+      final gate = RequestGate(isConfirmation);
+      final sis = FakeSis(
+        beforeResponse: (options) async {
+          if (!isConfirmation(options.uri)) return;
+          await gate.pause(options);
+          throw DioException(
+            requestOptions: options,
+            type: DioExceptionType.connectionTimeout,
+          );
+        },
+      );
+      final form = await sis.previewForm();
+      final pending = sis.helper.confirmLeave(confirmForm: form);
+      await gate.started;
+      sis.helper.logout();
+      gate.release();
+      final result = await pending;
       expect(
-        sis.requestUris.where((Uri uri) => uri.path.endsWith('add_act.php')),
-        hasLength(1),
+        (result as ApiError<StudentLeaveSubmitResult>).response.statusCode,
+        401,
       );
     },
   );

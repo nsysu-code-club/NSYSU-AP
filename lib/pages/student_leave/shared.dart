@@ -4,6 +4,14 @@ part of '../student_leave_page.dart';
 Widget _insetContent(Widget child) =>
     Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: child);
 
+void _showUnknownResult(BuildContext context, String message) {
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(content: Text(message), duration: const Duration(seconds: 5)),
+    );
+}
+
 Future<bool> _confirmAction(
   BuildContext context,
   String title,
@@ -28,7 +36,9 @@ Future<T?> _leaveData<T>(
   Future<ApiResult<T>> request, {
   String? progress,
   String? failure,
+  Map<int, String> errorMessages = const <int, String>{},
   bool reportLoginError = true,
+  void Function(DioException)? onFailure,
 }) async {
   final NavigatorState navigator = Navigator.of(context, rootNavigator: true);
   final DialogRoute<void>? dialog = progress == null
@@ -56,13 +66,14 @@ Future<T?> _leaveData<T>(
         context,
         reportLoginError && response.statusCode == 401
             ? app.studentLeaveLoginFailed
-            : ap.somethingError,
+            : errorMessages[response.statusCode] ?? ap.somethingError,
       );
     case ApiFailure<T>(:final DioException exception):
       UiUtil.instance.showToast(
         context,
         exception.i18nMessage ?? failure ?? ap.somethingError,
       );
+      onFailure?.call(exception);
   }
   return null;
 }

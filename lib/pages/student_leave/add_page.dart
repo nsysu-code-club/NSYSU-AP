@@ -1,8 +1,9 @@
 part of '../student_leave_page.dart';
 
 class StudentLeaveAddPage extends StatefulWidget {
-  const StudentLeaveAddPage({super.key, this.initialConstraints});
+  const StudentLeaveAddPage({super.key, this.initialConstraints, this.helper});
 
+  final StudentLeaveHelper? helper;
   final StudentLeaveFormConstraints? initialConstraints;
 
   @override
@@ -10,6 +11,9 @@ class StudentLeaveAddPage extends StatefulWidget {
 }
 
 class _StudentLeaveAddPageState extends State<StudentLeaveAddPage> {
+  StudentLeaveHelper get _helper =>
+      widget.helper ?? StudentLeaveHelper.instance;
+
   final TextEditingController _reasonController = TextEditingController();
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
 
@@ -125,24 +129,7 @@ class _StudentLeaveAddPageState extends State<StudentLeaveAddPage> {
                     icon: Icons.edit_note_outlined,
                     text: app.studentLeaveReason,
                   ),
-                  _insetContent(
-                    TextFormField(
-                      controller: _reasonController,
-                      maxLength: constraints.maxReasonLength,
-                      decoration: InputDecoration(
-                        border: const OutlineInputBorder(),
-                        hintText: app.studentLeaveReasonHint,
-                        alignLabelWithHint: true,
-                      ),
-                      textInputAction: TextInputAction.newline,
-                      minLines: 3,
-                      maxLines: 5,
-                      validator: (String? value) {
-                        if ((value ?? '').trim().isEmpty) return ap.doNotEmpty;
-                        return null;
-                      },
-                    ),
-                  ),
+                  _insetContent(_reasonField(constraints)),
                   SettingTitle(
                     icon: Icons.attach_file,
                     text: app.studentLeaveAttachment,
@@ -170,11 +157,50 @@ class _StudentLeaveAddPageState extends State<StudentLeaveAddPage> {
     );
   }
 
+  Widget _reasonField(StudentLeaveFormConstraints constraints) {
+    final int limit = constraints.maxReasonLength;
+    final Color error = Theme.of(context).colorScheme.error;
+    return TextFormField(
+      controller: _reasonController,
+      autovalidateMode: AutovalidateMode.onUserInteraction,
+      maxLength: limit,
+      buildCounter:
+          (
+            BuildContext context, {
+            required int currentLength,
+            required bool isFocused,
+            required int? maxLength,
+          }) {
+            final int used = constraints.reasonLength(_reasonController.text);
+            return Text(
+              '$used / $limit',
+              style: used > limit ? TextStyle(color: error) : null,
+            );
+          },
+      decoration: InputDecoration(
+        border: const OutlineInputBorder(),
+        hintText: app.studentLeaveReasonHint,
+        alignLabelWithHint: true,
+      ),
+      textInputAction: TextInputAction.newline,
+      minLines: 3,
+      maxLines: 5,
+      validator: (String? value) {
+        final String reason = (value ?? '').trim();
+        if (reason.isEmpty) return ap.doNotEmpty;
+        final int used = constraints.reasonLength(reason);
+        return used > limit
+            ? '${app.studentLeaveReason} ($used / $limit)'
+            : null;
+      },
+    );
+  }
+
   Future<void> _loadConstraints() async {
     setState(() => _isLoadingConstraints = true);
     final StudentLeaveFormConstraints? data = await _leaveData(
       context,
-      StudentLeaveHelper.instance.getLeaveFormConstraints(
+      _helper.getLeaveFormConstraints(
         username: SelcrsHelper.instance.username,
         password: SelcrsHelper.instance.password,
       ),
@@ -287,8 +313,7 @@ class _StudentLeaveAddPageState extends State<StudentLeaveAddPage> {
       }
       return;
     }
-    if (!mounted) return;
-    if (result == null || result.files.isEmpty) return;
+    if (!mounted || result == null || result.files.isEmpty) return;
     final PlatformFile file = result.files.first;
     if ((file.path == null && file.bytes == null) ||
         file.size <= 0 ||
@@ -327,21 +352,25 @@ class _StudentLeaveAddPageState extends State<StudentLeaveAddPage> {
     }
     final StudentLeavePreviewResult? data = await _leaveData(
       context,
-      StudentLeaveHelper.instance.previewLeave(
+      _helper.previewLeave(
         username: SelcrsHelper.instance.username,
         password: SelcrsHelper.instance.password,
         request: request,
       ),
       progress: app.studentLeaveSubmitting,
+      errorMessages: <int, String>{
+        StudentLeaveHelper.attachmentUnavailableCode:
+            app.studentLeaveAttachmentUnavailable,
+      },
     );
     if (!mounted || data == null) return;
     final bool? submitted = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
-        builder: (_) => StudentLeaveResultPage(previewResult: data),
+        builder: (_) =>
+            StudentLeaveResultPage(previewResult: data, helper: _helper),
       ),
     );
-    if (!mounted) return;
-    if (submitted == true) Navigator.of(context).pop(true);
+    if (mounted && submitted == true) Navigator.of(context).pop(true);
   }
 
   void _showConstraintIssue(

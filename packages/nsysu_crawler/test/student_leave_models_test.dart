@@ -179,13 +179,22 @@ void main() {
       );
     });
 
-    test('counts user-perceived Unicode characters like the Flutter field', () {
-      const String family = '👨‍👩‍👦';
-      final String fiveFamilies = List<String>.filled(5, family).join();
-      final String sixFamilies = List<String>.filled(6, family).join();
-      expect(constraints.validate(_leaveRequest(reason: fiveFamilies)), isNull);
+    test('compares timestamps at submitted minute precision', () {
       expect(
-        constraints.validate(_leaveRequest(reason: sixFamilies)),
+        constraints.validate(
+          _leaveRequest(
+            start: DateTime(2026, 7, 1, 9, 30, 10),
+            end: DateTime(2026, 7, 1, 9, 30, 50),
+          ),
+        ),
+        StudentLeaveRequestIssue.invalidDateRange,
+      );
+    });
+
+    test('enforces UTF-16 maxlength at the boundary', () {
+      expect(constraints.validate(_leaveRequest(reason: '事假日😀')), isNull);
+      expect(
+        constraints.validate(_leaveRequest(reason: '事假日😀a')),
         StudentLeaveRequestIssue.reasonTooLong,
       );
     });
@@ -231,6 +240,16 @@ void main() {
       confirmation: parsed,
     ).looksSuccessful;
 
+    test('only explicit operation results establish success', () {
+      expect(success('請先存檔'), isNull);
+      expect(success('附件上傳成功'), isNull);
+      bool? deleted(String body) =>
+          StudentLeaveDeleteResult(statusCode: 200, body: body).looksSuccessful;
+      expect(deleted('刪除未成功'), isFalse);
+      expect(deleted('查詢成功，是否刪除？'), isNull);
+      expect(deleted("<script>alert('假單刪除成功!')</script>"), isTrue);
+    });
+
     test('detects successful submit responses', () {
       expect(success('假單新增成功'), isTrue);
     });
@@ -251,6 +270,9 @@ void main() {
 
     test('does not treat negative success words as successful', () {
       const List<String> bodies = <String>[
+        '假單未存檔',
+        '假單新增未成功',
+        '假單新增成功\n假單未存檔',
         '儲存不成功',
         '交易未完成',
         '假單送出失敗',

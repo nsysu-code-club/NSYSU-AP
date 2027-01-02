@@ -7,6 +7,7 @@ import 'package:ap_common_core/ap_common_core.dart';
 import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dio/dio.dart';
 import 'package:dio_cookie_manager/dio_cookie_manager.dart';
+import 'package:html/parser.dart' as html;
 import 'package:nsysu_crawler/src/build_mode.dart';
 import 'package:nsysu_crawler/src/models/student_leave.dart';
 import 'package:nsysu_crawler/src/parsers/student_leave_parser.dart';
@@ -36,6 +37,8 @@ const _LeaveError _invalidProof = _LeaveError(
 
 class StudentLeaveHelper {
   static const String baseUrl = sisBaseUrl;
+  static const int attachmentUnavailableCode = 422;
+
   // Once a mutation has been sent, a missing response cannot rule out
   // success. Return the same indeterminate result as an unreadable reply.
   static const ApiSuccess<StudentLeaveSubmitResult> _unknownSubmission =
@@ -71,22 +74,28 @@ class StudentLeaveHelper {
       followRedirects: false,
     ),
   );
-  CookieJar cookieJar = CookieJar();
+  late CookieJar cookieJar;
 
   bool isLogin = false;
   String username = '';
   final Duration _operationTimeout;
   Future<void> _sessionQueue = Future<void>.value();
   int _sessionGeneration = 0;
+  CancelToken? _activeRequest;
   CancelToken _sessionCancelToken = CancelToken();
+  // Only the exact immutable preview from this session can be submitted.
+  // Resetting the session or submitting the form invalidates it.
   StudentLeaveConfirmForm? _pendingForm;
   final Map<String, DateTime> _authorizedDeletions = <String, DateTime>{};
 
   void initCookiesJar() {
-    _rotateSession(invalidateQueuedOperations: true);
+    _resetSession();
   }
 
-  void _rotateSession({required bool invalidateQueuedOperations}) {
+  void _resetSession({bool invalidateQueuedOperations = true}) {
+    isLogin = false;
+    username = '';
+    _activeRequest?.cancel('student leave session reset');
     if (!_sessionCancelToken.isCancelled) {
       _sessionCancelToken.cancel('student leave session reset');
     }
@@ -99,17 +108,10 @@ class StudentLeaveHelper {
       (Interceptor interceptor) => interceptor is CookieManager,
     );
     dio.interceptors.add(CookieManager(cookieJar));
-    cookieJar.loadForRequest(Uri.parse(baseUrl));
   }
 
   void logout() {
     _resetSession();
-  }
-
-  void _resetSession({bool invalidateQueuedOperations = true}) {
-    isLogin = false;
-    username = '';
-    _rotateSession(invalidateQueuedOperations: invalidateQueuedOperations);
   }
 
   Future<ApiResult<GeneralResponse>> login({
@@ -195,7 +197,12 @@ class StudentLeaveHelper {
     final StudentLeaveFormConstraints constraints = await _constraints(session);
     if (constraints.validate(request) != null) throw _invalidRequest;
     final Object? data = await _submitData(request, constraints);
-    if (data == null) throw _invalidRequest;
+    if (data == null) {
+      throw const _LeaveError(
+        attachmentUnavailableCode,
+        'attachment unavailable',
+      );
+    }
 
     final _Page page = await _request(
       session,
@@ -205,13 +212,12 @@ class StudentLeaveHelper {
     _checkSession(session);
     final StudentLeavePreview? preview = parseStudentLeavePreview(page.text);
     if (preview == null) throw const _InvalidConfirmation();
-    final StudentLeaveConfirmForm bound = preview.form.bindToSession(session);
-    _pendingForm = bound;
+    _pendingForm = preview.form;
     return StudentLeavePreviewResult(
       statusCode: page.status,
       body: page.text,
       confirmation: preview.confirmation,
-      confirmForm: bound,
+      confirmForm: preview.form,
     );
   });
 
@@ -226,8 +232,7 @@ class StudentLeaveHelper {
       throw const _LeaveError(400, 'invalid sis confirmation action');
     }
     final CancelToken session = _activeSession;
-    if (!confirmForm.isBoundToSession(session) ||
-        !identical(_pendingForm, confirmForm)) {
+    if (!identical(_pendingForm, confirmForm)) {
       throw const _LeaveError(
         409,
         'student leave confirmation session changed',
@@ -411,9 +416,22 @@ class StudentLeaveHelper {
       return ApiError<T>(GeneralResponse.unknownError());
     } on Exception catch (e) {
       final ApiSuccess<T>? uncertain = uncertainResult?.call();
+      if (e is DioException && e.response?.statusCode == 401) {
+        if (generation != _sessionGeneration) {
+          return ApiError<T>(_expired.response);
+        }
+        _resetSession();
+        // Never replay a write whose outcome is uncertain.
+        return uncertain ?? ApiError<T>(_expired.response);
+      }
       if (uncertain != null) {
         if (generation != _sessionGeneration) {
           return ApiError<T>(_expired.response);
+        }
+        // A connect timeout precedes the POST body. Later timeouts may
+        // mean SIS applied the change but its response was lost.
+        if (e is DioException && e.type == DioExceptionType.connectionTimeout) {
+          return ApiFailure<T>(e);
         }
         return uncertain;
       }

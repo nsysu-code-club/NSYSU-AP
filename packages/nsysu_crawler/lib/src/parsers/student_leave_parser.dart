@@ -41,18 +41,23 @@ StudentLeaveConfirmation _confirmation(dom.Document document) {
     List<String>? courseHeaderLabels;
     bool hasCourseRows = false;
 
-    void addField(String label, String text, {bool course = false}) {
-      final String value = text.isEmpty ? '空' : text;
-      if (!course && (label.isEmpty || label == value)) return;
-      final String key = course
-          ? '$currentTitle:$label=$value'
-          : '$label=$value';
-      if (seenFields.add(key)) {
-        fields.add(StudentLeaveConfirmationField(label: label, value: value));
-      }
+    void addCourse(List<String> labels, List<String> values) {
+      // Each course owns its cells, even when another row is identical.
+      sections.add(
+        StudentLeaveConfirmationSection(
+          title: currentTitle,
+          fields: <StudentLeaveConfirmationField>[
+            for (int i = 0; i < labels.length; i++)
+              StudentLeaveConfirmationField(
+                label: labels[i],
+                value: values[i].isEmpty ? '空' : values[i],
+              ),
+          ],
+        ),
+      );
     }
 
-    for (final dom.Element row in table.getElementsByTagName('tr')) {
+    for (final dom.Element row in _leaveRows(table)) {
       final List<String> cells = <String>[
         for (final dom.Element cell in row.children)
           if (cell.localName == 'td' || cell.localName == 'th')
@@ -72,21 +77,26 @@ StudentLeaveConfirmation _confirmation(dom.Document document) {
         }
         final List<String>? labels = courseHeaderLabels;
         if (labels != null && cells.length == labels.length) {
-          for (int i = 0; i < labels.length; i++) {
-            addField(labels[i], cells[i], course: true);
-          }
+          addCourse(labels, cells);
           hasCourseRows = true;
           continue;
         }
       }
       for (int i = 0; i + 1 < cells.length; i += 2) {
-        addField(_cleanLabel(cells[i]), cells[i + 1]);
+        final String label = _cleanLabel(cells[i]);
+        final String value = cells[i + 1].isEmpty ? '空' : cells[i + 1];
+        if (label.isNotEmpty &&
+            label != value &&
+            seenFields.add('$label=$value')) {
+          fields.add(StudentLeaveConfirmationField(label: label, value: value));
+        }
       }
     }
     if (courseHeaderLabels != null && !hasCourseRows) {
-      for (final String label in courseHeaderLabels) {
-        addField(label, '空', course: true);
-      }
+      addCourse(
+        courseHeaderLabels,
+        List<String>.filled(courseHeaderLabels.length, ''),
+      );
     }
 
     if (fields.isNotEmpty) {
@@ -106,23 +116,24 @@ StudentLeaveConfirmation _confirmation(dom.Document document) {
       ..add(dom.Text('\n'));
   }
   final List<String> lines = _extractTextLines(document.body?.text ?? '');
+  final List<String> notices = _extractLeaveNoticeLines(lines);
   final List<String> messages = lines
-      .where(RegExp('成功|完成|確認|假單|錯誤|失敗').hasMatch)
+      .where((String line) => !notices.contains(line))
+      .where(RegExp('成功|完成|確認|假單|錯誤|失敗|警告|提醒').hasMatch)
       .take(6)
       .toList();
   return StudentLeaveConfirmation(
     sections: sections,
     messages: messages,
     rawText: lines.join('\n'),
-    noticeLines: _extractLeaveNoticeLines(lines),
+    noticeLines: notices,
   );
 }
 
 List<StudentLeaveRecord> parseStudentLeaveRecords(String html) =>
     tryParseStudentLeaveRecords(html) ?? <StudentLeaveRecord>[];
 
-bool isRecognizedStudentLeaveRecordsPage(String html) =>
-    tryParseStudentLeaveRecords(html) != null;
+final RegExp _emptyRecords = RegExp('沒有合乎查詢條件的資料|查無請假|無請假紀錄|無請假資料');
 
 /// An unrecognized page is distinct from a valid empty semester.
 List<StudentLeaveRecord>? tryParseStudentLeaveRecords(String html) {
@@ -143,7 +154,12 @@ List<StudentLeaveRecord>? tryParseStudentLeaveRecords(String html) {
       final List<dom.Element> cells = rows[i].children
           .where((dom.Element cell) => cell.localName == 'td')
           .toList();
-      if (cells.length < 10) continue;
+      if (cells.length == 1 &&
+          _emptyRecords.hasMatch(_cleanText(cells.single.text))) {
+        continue;
+      }
+      // A partial list could hide a submitted request and prompt a duplicate.
+      if (cells.length < 10) return null;
       final String number = _cleanText(cells[0].text);
       final dom.Element proofCell = cells[8];
       final dom.Element maintenanceCell = cells[9];
@@ -167,7 +183,7 @@ List<StudentLeaveRecord>? tryParseStudentLeaveRecords(String html) {
   }
   if (foundTable) return records;
   final String text = _cleanText(document.body?.text ?? document.text ?? '');
-  return RegExp('沒有合乎查詢條件的資料|查無請假|無請假紀錄|無請假資料').hasMatch(text) ? records : null;
+  return _emptyRecords.hasMatch(text) ? records : null;
 }
 
 String _cleanLabel(String text) {

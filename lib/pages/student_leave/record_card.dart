@@ -66,18 +66,19 @@ class _LeaveRecordCard extends StatelessWidget {
                     style: theme.textTheme.labelLarge,
                   ),
                   const SizedBox(height: 8),
-                  _ReviewStatusRow(
-                    label: app.studentLeaveTutorStatus,
-                    value: _localizedConfirmationText(record.tutorStatus),
-                  ),
-                  _ReviewStatusRow(
-                    label: app.studentLeaveChairStatus,
-                    value: _localizedConfirmationText(record.chairStatus),
-                  ),
-                  _ReviewStatusRow(
-                    label: app.studentLeaveInstructorStatus,
-                    value: _localizedConfirmationText(record.instructorStatus),
-                  ),
+                  for (final (String label, String status)
+                      in <(String, String)>[
+                        (app.studentLeaveTutorStatus, record.tutorStatus),
+                        (app.studentLeaveChairStatus, record.chairStatus),
+                        (
+                          app.studentLeaveInstructorStatus,
+                          record.instructorStatus,
+                        ),
+                      ])
+                    _ReviewStatusRow(
+                      label: label,
+                      value: _localizedConfirmationText(status),
+                    ),
                   const SizedBox(height: 8),
                   Row(
                     children: <Widget>[
@@ -202,7 +203,7 @@ class _StatusBadge extends StatelessWidget {
       side: BorderSide.none,
       avatar: Icon(style.icon, size: 16, color: style.foreground),
       label: Text(
-        _statusLabel(tone),
+        style.label,
         style: Theme.of(context).textTheme.labelMedium?.copyWith(
           color: style.foreground,
           fontWeight: FontWeight.w700,
@@ -212,43 +213,45 @@ class _StatusBadge extends StatelessWidget {
   }
 }
 
-typedef _ToneStyle = ({Color background, Color foreground, IconData icon});
+typedef _ToneStyle = ({
+  Color background,
+  Color foreground,
+  IconData icon,
+  String label,
+});
 
 _ToneStyle _toneStyle(BuildContext context, StudentLeaveReviewStatus tone) {
   final ColorScheme colors = Theme.of(context).colorScheme;
   return switch (tone) {
     StudentLeaveReviewStatus.approved => (
+      label: app.studentLeaveStatusApproved,
       background: colors.primaryContainer,
       foreground: colors.onPrimaryContainer,
       icon: Icons.check_circle_outline,
     ),
     StudentLeaveReviewStatus.pending => (
+      label: app.studentLeaveStatusPending,
       background: colors.tertiaryContainer,
       foreground: colors.onTertiaryContainer,
       icon: Icons.schedule,
     ),
     StudentLeaveReviewStatus.rejected => (
+      label: app.studentLeaveStatusRejected,
       background: colors.errorContainer,
       foreground: colors.onErrorContainer,
       icon: Icons.error_outline,
     ),
     StudentLeaveReviewStatus.noReview => (
+      label: app.studentLeaveStatusNoReview,
       background: colors.surfaceContainerHighest,
       foreground: colors.onSurfaceVariant,
       icon: Icons.remove_circle_outline,
     ),
     StudentLeaveReviewStatus.unknown => (
+      label: app.studentLeaveStatusUnknown,
       background: colors.surfaceContainerHighest,
       foreground: colors.onSurfaceVariant,
       icon: Icons.help_outline,
     ),
   };
 }
-
-String _statusLabel(StudentLeaveReviewStatus tone) => switch (tone) {
-  StudentLeaveReviewStatus.approved => app.studentLeaveStatusApproved,
-  StudentLeaveReviewStatus.pending => app.studentLeaveStatusPending,
-  StudentLeaveReviewStatus.rejected => app.studentLeaveStatusRejected,
-  StudentLeaveReviewStatus.noReview => app.studentLeaveStatusNoReview,
-  StudentLeaveReviewStatus.unknown => app.studentLeaveStatusUnknown,
-};

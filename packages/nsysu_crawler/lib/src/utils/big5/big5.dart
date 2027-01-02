@@ -23,9 +23,9 @@ const int runeSelf = 0x80;
 String big5TransformDecode(List<int> src) {
   int r = 0;
   int size = 0;
-  String nDst = '';
+  final nDst = StringBuffer();
 
-  void write(int input) => nDst += String.fromCharCode(input);
+  void write(int input) => nDst.writeCharCode(input);
 
   for (int nSrc = 0; nSrc < src.length; nSrc += size) {
     final int c0 = src[nSrc];
@@ -56,7 +56,7 @@ String big5TransformDecode(List<int> src) {
     write(r);
     continue;
   }
-  return nDst;
+  return nDst.toString();
 }
 
 List<int> big5TransformEncode(String src) {

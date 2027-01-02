@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:ap_common/ap_common.dart'
     hide AppLocale, AppLocaleUtils, LocaleSettings, TranslationProvider;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nsysu_ap/l10n/strings.g.dart';
@@ -12,12 +13,22 @@ import 'package:nsysu_crawler/nsysu_crawler.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  final _TestUi ui = _TestUi();
   setUpAll(() async {
     registerApCommonService(analytics: _FakeAnalyticsUtil());
+    registerApCommonFlutter(
+      ui: ui,
+      platform: ApPlatformUtil(),
+      media: ApMediaUtil(),
+      platformCalendar: ApPlatformCalendarUtil(),
+      notification: ApNotificationUtil(),
+      appStore: ApAppStoreUtil(),
+    );
     await LocaleSettings.setLocale(AppLocale.en);
   });
 
   setUp(() {
+    ui.messages.clear();
     LocaleSettings.setLocaleSync(AppLocale.zhHantTw);
   });
 
@@ -29,9 +40,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.showPage(
-      StudentLeaveAddPage(initialConstraints: _testConstraints()),
-    );
+    await tester.showForm();
 
     expect(find.text(app.studentLeaveRequestDetails), findsOneWidget);
     expect(find.text(app.studentLeavePeriod), findsOneWidget);
@@ -58,15 +67,71 @@ void main() {
     expect(find.textContaining('1.5 MB'), findsOneWidget);
   });
 
+  testWidgets(
+    'SIS maxlength counts UTF-16 units and blocks oversized reasons',
+    (WidgetTester tester) async {
+      final _LeaveHelper helper = await tester.showForm();
+      await tester.enterText(find.byType(TextField), '😀' * 51);
+      await tester.pump();
+      expect(find.text('102 / 100'), findsOneWidget);
+      await tester.tapAndSettle(find.text(app.studentLeaveSubmit));
+      expect(
+        find.text('${app.studentLeaveReason} (102 / 100)'),
+        findsOneWidget,
+      );
+      expect(helper.previewCount, 0);
+      await tester.enterText(find.byType(TextField), '😀' * 50);
+      await tester.pumpAndSettle();
+      expect(find.text('100 / 100'), findsOneWidget);
+      expect(find.text('${app.studentLeaveReason} (102 / 100)'), findsNothing);
+    },
+  );
+
+  testWidgets('unreadable proof keeps the draft and can be removed', (
+    WidgetTester tester,
+  ) async {
+    const MethodChannel picker = MethodChannel(
+      'miguelruivo.flutter.plugins.filepicker',
+    );
+    final TestDefaultBinaryMessenger messenger =
+        tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      picker,
+      (MethodCall call) async => <Map<String, Object>>[
+        <String, Object>{
+          'name': 'proof.pdf',
+          'path': '/missing/proof.pdf',
+          'size': 64,
+        },
+      ],
+    );
+    addTearDown(() => messenger.setMockMethodCallHandler(picker, null));
+    final _LeaveHelper helper = await tester.showForm();
+    await tester.enterText(find.byType(TextField), 'draft reason');
+    await tester.ensureVisible(find.text(app.studentLeavePickAttachment));
+    await tester.pumpAndSettle();
+    await tester.tapAndSettle(find.text(app.studentLeavePickAttachment));
+    expect(find.text('proof.pdf'), findsOneWidget);
+    await tester.tapAndSettle(find.text(app.studentLeaveSubmit));
+    expect(helper.previewCount, 1);
+    expect(ui.messages, <String>[app.studentLeaveAttachmentUnavailable]);
+    expect(find.text('draft reason'), findsOneWidget);
+    await tester.ensureVisible(
+      find.byTooltip(app.studentLeaveRemoveAttachment),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip(app.studentLeaveRemoveAttachment));
+    await tester.pumpAndSettle();
+    expect(find.text('proof.pdf'), findsNothing);
+    expect(find.text('draft reason'), findsOneWidget);
+  });
+
   testWidgets('end time picker excludes times before the selected start', (
     WidgetTester tester,
   ) async {
     LocaleSettings.setLocaleSync(AppLocale.en);
-    await tester.showPage(
-      StudentLeaveAddPage(initialConstraints: _testConstraints()),
-    );
-    await tester.tap(find.text('09:30'));
-    await tester.pumpAndSettle();
+    await tester.showForm();
+    await tester.tapAndSettle(find.text('09:30'));
     final BuildContext context = tester.element(find.byType(DatePickerDialog));
     await tester.tap(
       find.text(MaterialLocalizations.of(context).okButtonLabel),
@@ -74,8 +139,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('07:30'), findsNothing);
     await tester.ensureVisible(find.text('12:00'));
-    await tester.tap(find.text('12:00'));
-    await tester.pumpAndSettle();
+    await tester.tapAndSettle(find.text('12:00'));
     expect(find.byType(BottomSheet), findsNothing);
     expect(find.text('12:00'), findsOneWidget);
     expect(find.text('09:30'), findsNothing);
@@ -156,32 +220,47 @@ void main() {
     expect(helper.recordRequestCount, 1);
   });
 
-  testWidgets('an uncertain deletion refreshes the list without retrying', (
-    WidgetTester tester,
-  ) async {
-    final _LeaveHelper helper = await tester.loadRecords();
+  for (final bool staleRefresh in <bool>[true, false]) {
+    testWidgets(
+      staleRefresh
+          ? 'unknown delete waits for a stale refresh then queries again'
+          : 'an uncertain deletion refreshes the list without retrying',
+      (WidgetTester tester) async {
+        final _LeaveHelper helper = await tester.loadRecords();
+        if (staleRefresh) helper.deleteGate = Completer<void>();
+        helper.completeNextRecords(_record('SL1130001', pending: true));
+        await tester.pumpAndSettle();
+        final Finder delete = find.byIcon(Icons.delete_outline);
+        await tester.ensureVisible(delete);
+        await tester.tap(delete);
+        await tester.finishTransition();
+        await tester.tap(find.text(app.optionComfirm));
+        await tester.finishTransition();
+        expect(helper.deleteRequestCount, 1);
 
-    helper.completeNextRecords(_record('SL1130001', pending: true));
-
-    await tester.pumpAndSettle();
-
-    await tester.ensureVisible(find.byIcon(Icons.delete_outline));
-    await tester.tap(find.byIcon(Icons.delete_outline));
-    await tester.finishTransition();
-    await tester.tap(find.text(app.optionComfirm));
-    await tester.finishTransition();
-
-    expect(helper.deleteRequestCount, 1);
-    expect(helper.recordRequestCount, 2);
-    expect(find.text(app.studentLeaveDeleteUnknownResult), findsOneWidget);
-    expect(find.text(app.studentLeaveDeleteFailed), findsNothing);
-
-    helper.completeNextRecords();
-    await tester.pumpAndSettle();
-    expect(find.text(app.studentLeaveEmpty), findsOneWidget);
-    expect(find.byIcon(Icons.delete_outline), findsNothing);
-    expect(helper.deleteRequestCount, 1);
-  });
+        if (staleRefresh) {
+          await tester.tap(find.byIcon(Icons.refresh));
+          await tester.pump();
+          expect(helper.recordRequestCount, 2);
+          helper.deleteGate!.complete();
+          await tester.pump();
+          expect(helper.recordRequestCount, 2);
+          helper._pending.complete(
+            ApiError<List<StudentLeaveRecord>>(GeneralResponse.unknownError()),
+          );
+          await tester.pump();
+        }
+        expect(helper.recordRequestCount, staleRefresh ? 3 : 2);
+        expect(find.text(app.studentLeaveDeleteUnknownResult), findsOneWidget);
+        expect(find.text(app.studentLeaveDeleteFailed), findsNothing);
+        helper.completeNextRecords();
+        await tester.pumpAndSettle();
+        expect(find.text(app.studentLeaveEmpty), findsOneWidget);
+        expect(delete, findsNothing);
+        expect(helper.deleteRequestCount, 1);
+      },
+    );
+  }
 
   testWidgets('semester changes during a load fetch only the latest semester', (
     WidgetTester tester,
@@ -225,7 +304,7 @@ void main() {
             '假別': '事假',
             '請假時間': '2026-07-14 09:00 - 12:00',
           },
-          messages: const <String>['請確認假單資料'],
+          messages: <String>['請確認假單資料', notices.last, '假單時間有錯誤'],
           notices: notices,
         ),
       ),
@@ -237,24 +316,40 @@ void main() {
       expect(find.text(notice), findsOneWidget);
     }
     expect(find.text('請確認假單資料'), findsNothing);
+    expect(find.text('假單時間有錯誤'), findsOneWidget);
 
-    await tester.tap(find.text(app.studentLeaveNoticeTitle));
-    await tester.pumpAndSettle();
+    await tester.tapAndSettle(find.text(app.studentLeaveNoticeTitle));
 
     expect(find.text('假單資料'), findsOneWidget);
     expect(find.text('事假'), findsOneWidget);
     expect(find.text(app.studentLeaveFinalSubmit), findsOneWidget);
 
-    await tester.tap(find.text(app.studentLeaveFinalSubmit));
-    await tester.pumpAndSettle();
+    await tester.tapAndSettle(find.text(app.studentLeaveFinalSubmit));
 
     expect(find.text(app.studentLeaveSubmitConfirmTitle), findsOneWidget);
     expect(find.text(app.studentLeaveSubmitConfirmContent), findsOneWidget);
-    await tester.tap(find.text(app.optionCancel));
-    await tester.pumpAndSettle();
+    await tester.tapAndSettle(find.text(app.optionCancel));
 
     expect(find.text(app.studentLeaveFinalSubmit), findsOneWidget);
   });
+
+  testWidgets(
+    'connection timeout returns to the draft without reporting submission',
+    (WidgetTester tester) async {
+      final _LeaveHelper helper = _LeaveHelper()
+        ..submitFailure = DioException(
+          requestOptions: RequestOptions(),
+          type: DioExceptionType.connectionTimeout,
+        );
+      await tester.pumpWidget(_testApp(const Scaffold(body: TextField())));
+      await tester.enterText(find.byType(TextField), 'draft reason');
+      final Future<bool?> refresh = tester.pushPreview(helper);
+      await tester.confirmPreview();
+      expect(find.text('draft reason'), findsOneWidget);
+      expect(await refresh, isFalse);
+      expect(helper.confirmRequestCount, 1);
+    },
+  );
 
   for (final bool rejected in <bool>[true, false]) {
     testWidgets(
@@ -265,27 +360,12 @@ void main() {
         final _LeaveHelper helper = _LeaveHelper();
         const String reason = '假單送出失敗，請假時間重疊';
         helper.submitResult = _result(rejected ? reason : null);
-        final StudentLeavePreviewResult preview = _preview(
-          const <String, String>{},
-        );
 
         await tester.pumpWidget(
           _testApp(const Scaffold(body: Text('records'))),
         );
-        final Future<bool?> refresh =
-            Navigator.of(tester.element(find.text('records'))).push<bool>(
-              MaterialPageRoute<bool>(
-                builder: (_) => StudentLeaveResultPage(
-                  previewResult: preview,
-                  helper: helper,
-                ),
-              ),
-            );
-        await tester.pumpAndSettle();
-        await tester.tap(find.text(app.studentLeaveFinalSubmit));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text(app.optionComfirm));
-        await tester.pumpAndSettle();
+        final Future<bool?> refresh = tester.pushPreview(helper);
+        await tester.confirmPreview();
 
         expect(helper.confirmRequestCount, 1);
         expect(find.text(app.studentLeaveFinalSubmit), findsNothing);
@@ -340,9 +420,13 @@ void main() {
               if (english) '課程審核': '檢視',
               if (english) '假別': '事假(Personal leave)',
               '備註': 'Doctor visit (follow-up)',
+              '請假事由': '事假(回診)',
+              '課目名稱': '無',
             }),
           ),
         );
+        expect(find.text('事假(回診)'), findsOneWidget);
+        expect(find.text('無'), findsOneWidget);
         expect(find.text('Doctor visit (follow-up)'), findsOneWidget);
         expect(find.text(english ? 'follow-up' : 'Doctor visit'), findsNothing);
         if (english) {
@@ -362,6 +446,38 @@ String _semesterLabel(StudentLeaveSemester semester) =>
     );
 
 extension on WidgetTester {
+  Future<void> tapAndSettle(Finder target) async {
+    await tap(target);
+    await pumpAndSettle();
+  }
+
+  Future<_LeaveHelper> showForm() async {
+    final _LeaveHelper helper = _LeaveHelper();
+    await showPage(
+      StudentLeaveAddPage(
+        initialConstraints: _testConstraints(),
+        helper: helper,
+      ),
+    );
+    return helper;
+  }
+
+  Future<bool?> pushPreview(_LeaveHelper helper) =>
+      Navigator.of(element(find.byType(Scaffold))).push<bool>(
+        MaterialPageRoute<bool>(
+          builder: (_) => StudentLeaveResultPage(
+            previewResult: _preview(const <String, String>{}),
+            helper: helper,
+          ),
+        ),
+      );
+
+  Future<void> confirmPreview() async {
+    await pumpAndSettle();
+    await tapAndSettle(find.text(app.studentLeaveFinalSubmit));
+    await tapAndSettle(find.text(app.optionComfirm));
+  }
+
   Future<void> finishTransition() async {
     await pump();
     await pump(const Duration(seconds: 1));
@@ -456,6 +572,14 @@ StudentLeaveSubmitResult _result(String? message) => StudentLeaveSubmitResult(
   ),
 );
 
+class _TestUi implements UiUtil {
+  final List<String> messages = <String>[];
+  @override
+  void showToast(BuildContext context, String message, {int? gravity}) {
+    messages.add(message);
+  }
+}
+
 class _FakeAnalyticsUtil extends Fake implements AnalyticsUtil {
   @override
   Future<void> setCurrentScreen(
@@ -474,7 +598,26 @@ class _LeaveHelper extends Fake implements StudentLeaveHelper {
       <StudentLeaveSemester>[];
 
   int get recordRequestCount => requestedSemesters.length;
+  Completer<void>? deleteGate;
+  DioException? submitFailure;
   int deleteRequestCount = 0;
+  int previewCount = 0;
+  @override
+  Future<ApiResult<StudentLeavePreviewResult>> previewLeave({
+    required String username,
+    required String password,
+    required StudentLeaveRequest request,
+  }) async {
+    previewCount++;
+    expect(request.attachment?.fileName, 'proof.pdf');
+    return const ApiError<StudentLeavePreviewResult>(
+      GeneralResponse(
+        statusCode: StudentLeaveHelper.attachmentUnavailableCode,
+        message: 'attachment unavailable',
+      ),
+    );
+  }
+
   int confirmRequestCount = 0;
   late StudentLeaveSubmitResult submitResult;
 
@@ -483,6 +626,9 @@ class _LeaveHelper extends Fake implements StudentLeaveHelper {
     required StudentLeaveConfirmForm confirmForm,
   }) async {
     confirmRequestCount++;
+    if (submitFailure != null) {
+      return ApiFailure<StudentLeaveSubmitResult>(submitFailure!);
+    }
     return ApiSuccess<StudentLeaveSubmitResult>(submitResult);
   }
 
@@ -493,6 +639,7 @@ class _LeaveHelper extends Fake implements StudentLeaveHelper {
     required String leaveNumber,
   }) async {
     deleteRequestCount++;
+    if (deleteGate != null) await deleteGate!.future;
     return const ApiSuccess<StudentLeaveDeleteResult>(
       StudentLeaveDeleteResult(statusCode: 503, body: 'Service Unavailable'),
     );
